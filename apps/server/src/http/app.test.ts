@@ -45,6 +45,30 @@ describe('health', () => {
     expect(await health()).toMatchObject({ statusCode: 200, status: 'degraded', worker: { state: 'stale' } });
   });
 
+  test('accepts a small clock correction', async () => {
+    beat(-5_000);
+    expect(await health()).toMatchObject({ status: 'ok', worker: { state: 'running' } });
+  });
+
+  test.each([5_001, 24 * 60 * 60 * 1000])('does not trust a heartbeat %i ms in the future', async (ahead) => {
+    beat(-ahead);
+    expect(await health()).toMatchObject({
+      statusCode: 200,
+      status: 'degraded',
+      worker: { state: 'stale', lastBeatAt: null },
+    });
+  });
+
+  test.each(["'not a time'", '9000000000000000'])('does not trust the invalid heartbeat %s', async (value) => {
+    context.db.sqlite.exec(`INSERT INTO process_heartbeats (name, beat_at) VALUES ('worker', ${value})`);
+    expect(await health()).toMatchObject({
+      statusCode: 200,
+      status: 'degraded',
+      database: { ok: true },
+      worker: { state: 'stale', lastBeatAt: null },
+    });
+  });
+
   test('returns 503 when the database cannot be read', async () => {
     context.db.close();
     expect(await health()).toMatchObject({

@@ -2,16 +2,16 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pino } from 'pino';
 import { openDatabase } from '../database/client.ts';
 import { runMigrations } from '../database/migrations.ts';
+import { createLogger, type LogLevel } from '../logging.ts';
 import { buildApp } from './app.ts';
 
 export const now = new Date('2026-12-10T07:00:00.000Z');
 export const ownerHeaders = { host: 'server.example.ts.net:8444', 'tailscale-user-login': 'owner@example.com' };
 export const publicOrigin = 'https://server.example.ts.net:8444';
 
-export async function createTestApp() {
+export async function createTestApp(logLevel: LogLevel = 'trace') {
   const folder = mkdtempSync(join(tmpdir(), 'jobfinder-http-'));
   const webRoot = join(folder, 'web');
   mkdirSync(join(webRoot, 'assets'), { recursive: true });
@@ -29,7 +29,7 @@ export async function createTestApp() {
     publicOrigin,
     now: () => now,
     webRoot,
-    logger: pino({ level: 'trace' }, { write: (line: string) => void logs.push(line) }),
+    logger: createLogger('api', logLevel, { write: (line) => void logs.push(line) }),
   });
 
   return {

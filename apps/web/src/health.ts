@@ -45,7 +45,8 @@ function describeWorker(view: HealthView): State {
   if (view.kind !== 'loaded' || !view.health.database.ok) return UNKNOWN;
   const { state, lastBeatAt } = view.health.worker;
   if (state === 'running') return { text: 'Em execução', tone: 'good' };
-  if (lastBeatAt === null) return { text: 'Ainda não iniciado', tone: 'neutral' };
+  if (state === 'never_seen') return { text: 'Ainda não iniciado', tone: 'neutral' };
+  if (lastBeatAt === null) return { text: 'Sem resposta', tone: 'bad' };
   return { text: `Sem resposta desde ${lisbonTime.format(new Date(lastBeatAt))}`, tone: 'bad' };
 }
 

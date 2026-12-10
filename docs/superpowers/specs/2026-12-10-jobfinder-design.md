@@ -76,7 +76,7 @@ Consequences:
 
 - One codebase and one package (`apps/server`) with several entry points. These are separate processes, not microservices.
 - **The API never does slow or external work.** "Run search", "analyse" and "generate CV" insert a task and return `202`. The worker executes it.
-- **Only the worker receives the Groq and ITJobs keys.**
+- **Only the worker receives the Groq and ITJobs keys.** Until it has a queue, the import is a separate command that receives the ITJobs key.
 - If the worker is down, the API still answers and shows the worker as stale.
 
 ## 5. Scheduling and recovery
@@ -108,6 +108,7 @@ A retry is never a new run. Each attempt is its own row in `search_run_attempts`
 - It follows every page until it passes that time. There is no fixed "last day" window, so five days offline means five days of listings.
 - `synced_through` moves forward only after every page is stored, and only to the time the sync *started*. A failure halfway leaves it unchanged.
 - If a source cannot go back far enough, the run records a visible gap warning.
+- ITJobs does not need this window: each import reads its whole list (Phase 1). `synced_through` is the start of the last `completed` row in `source_syncs`.
 
 **Rules:**
 
@@ -124,28 +125,31 @@ A retry is never a new run. Each attempt is its own row in `search_run_attempts`
 - Initial import is by uploading `.eml` files. Gmail OAuth is postponed, and its verification and data-handling rules will be reviewed before any work on it.
 - The parser does not assume one layout. It tries the known structures, keeps whatever it finds, and reports emails it could not read instead of dropping them silently.
 - Tracking parameters are removed and the LinkedIn job ID becomes the external ID.
-- Real sample emails are needed in Phase 1. Until then, the assumption that alerts lack descriptions is unconfirmed.
+- Real sample emails are needed before this work starts. Until then, the assumption that alerts lack descriptions is unconfirmed.
 
 ### 6.2 ITJobs.pt
 
-Starts with a small proof of concept covering authentication, real fields, pagination, completeness and rate limits. The adapter is built only after its findings are written down. The documentation already shows these traps:
+The adapter was built from the documentation and validated with real listings. Texts can name people, and the terms forbid storing personal data of third parties, so **only fixed values from listings are stored**, and real listings are paused until ITJobs clarifies what is allowed. The [Phase 1 plan](../plans/2026-12-10-phase-1-job-ingestion.md) describes this and lists what is known about the API. These are the traps:
 
-| Documented behaviour | Handling |
+| Behaviour | Handling |
 |---|---|
-| `work_model` defaults to `0` (on-site) when the employer omits it | `0` means `unknown` unless the text confirms on-site. `1` is remote, `2` is hybrid. |
-| `country` also has a default | Not used alone as proof of hiring from Portugal. |
-| Salary is **annual gross EUR**; `0` or empty means none | Stored as annual. `0` becomes `salary_unknown`. |
+| A single job has a hidden block with half of the API key | Single jobs are not requested. |
+| Titles, texts and company fields can name people | Read in memory; only codes from fixed lists are stored. |
+| Errors such as a wrong key have status 200 | The body decides, not the status. |
+| `work_model` defaults to `0` (on-site) when the employer omits it | `0` is stored as `unknown`. A later phase may find on-site in the text. `1` is remote, `2` is hybrid. |
+| `country` also has a default | `PT` is stored as not stated. |
+| Salary is **annual gross EUR**; `0` or empty means none | Stored as annual. `0` is no salary. Amounts outside the documented range are not used, because they could be monthly. |
 | `contracts`, `country` and `workModel` are missing from some examples | All optional. |
-| `phone` is sometimes text, sometimes a number; company contacts are included | Contacts are discarded. |
+| `phone` is sometimes text, sometimes a number; company contacts are included | Company fields are not read. |
 | No rate limit is documented | One request at a time, at most one per second **(proposal)**; respect 429. |
 
 ### 6.3 Incomplete listings and enrichment
 
-- A listing without a sufficient description is `incomplete`. "Sufficient" starts as 300 characters of text, configurable **(proposal)**.
+- A listing without a sufficient description is `incomplete`. "Sufficient" starts as 300 characters of text, configurable **(proposal)**. Only this judgement is stored, not the text.
 - Incomplete listings appear in their own section, with **no score, no AI call and no CV**. Explicit facts can still exclude them, such as "Porto (On-site)".
 - When a fuller version arrives from another source or is pasted in, the existing listing is enriched, becomes complete and enters the normal pipeline.
-- Automatic merging requires the same external ID, canonical URL or content hash, or an exact match of normalised title, company and location within 45 days **(proposal)**. Near matches are shown as possible duplicates.
-- Every field records its source. A fuller description is never replaced by a shorter one, and conflicting facts are kept and shown as a warning.
+- Automatic merging requires the same source and external ID. Titles, companies and texts are not stored, so matching by them, or by a hash of the text, is not possible while the data minimisation of Phase 1 applies. Near matches by stored facts may later be shown as possible duplicates.
+- Every field records its source. The facts of a complete text are never replaced by those of a shorter one, and conflicting facts are kept and shown as a warning.
 
 ## 7. Salary
 
@@ -164,6 +168,7 @@ An `announced` value can produce a warning but never an exclusion. The owner cha
 ## 8. CV generation
 
 - Automatic only for `recommended` jobs (80 or more). For any other complete listing, only when the owner asks.
+- The job's stored facts decide what to highlight. All wording comes from the owner's own profile, because the advertisement's text is not kept.
 - One PDF at a time. Chromium starts for a batch and closes afterwards, so it uses no memory while idle.
 - Rendering has JavaScript and network access disabled, and all text is escaped.
 - Ubuntu's AppArmor setting restricts Chromium's own sandbox here. Isolation therefore comes from the systemd unit and the restrictions above, not from weakening the system-wide setting.
@@ -218,7 +223,7 @@ jobfinder/
 │   │       ├── worker/    worker loop
 │   │       ├── config/
 │   │       ├── database/
-│   │       └── modules/   sources, ingestion, jobs, matching, ai, cv,
+│   │       └── modules/   facts, sources, ingestion, jobs, matching, ai, cv,
 │   │                      preferences, scheduler (added in their own phases)
 │   └── web/               React + Vite
 ├── packages/shared/       Zod schemas used by server and web
@@ -244,7 +249,7 @@ jobfinder/
 
 `npm audit` reports 0 vulnerabilities in runtime packages and 4 moderate ones in development, all from an old `esbuild` inside `drizzle-kit`. The advisory concerns esbuild's development server, which this project does not use, and the package is not installed on the server.
 
-**Added later:** an email parser (Phase 1), `groq-sdk` (Phase 3), `playwright` 1.65.2 (Phase 5), `@fastify/rate-limit` (Phase 6).
+**Added later:** an email parser (with `.eml` import), `groq-sdk` (Phase 3), `playwright` 1.65.2 (Phase 5), `@fastify/rate-limit` (Phase 6).
 
 **Not used:** `node-cron` (systemd timer), `@fastify/cors` (one origin), `fastify-type-provider-zod` (a few lines replace it and its Swagger peer dependencies), pnpm (npm is already on the server), Redis, Docker.
 
@@ -264,9 +269,10 @@ jobfinder/
 | Phase | Content |
 |---|---|
 | 0 | Foundation: workspace, config, SQLite and migrations, API health, worker skeleton, status page |
-| 1 | ITJobs proof of concept, data model, manual and `.eml` import, ITJobs adapter, deduplication and enrichment |
+| 1 | Phase 0 findings, data model, ITJobs adapter, deduplication |
+| Not scheduled yet | Manual and `.eml` import, and enrichment from a second source. The owner left them out of Phase 1 on 2026-12-10 |
 | 2 | Preferences, deterministic filters, explainable score, scenarios A to E |
-| 3 | Groq extraction, cache, limits, scenario F |
+| 3 | Groq extraction, cache, limits, scenario F. No advertisement text may be sent until ITJobs allows it |
 | 4 | *Postponed:* Gmail, after the rest is validated |
 | 5 | CV template, evidence validation, PDF |
 | 6 | Task queue, daily scheduling logic, opportunities page, preferences and source status |
@@ -294,6 +300,7 @@ Each phase gets its own plan and approval. Phase 7 is the first that changes the
 | Decision | Needed by |
 |---|---|
 | Exact Tailscale login to allow, and confirmation of the tailnet policy | Phase 7 |
-| Real LinkedIn alert `.eml` files; ITJobs key | Phase 1 |
+| ITJobs key | End of Phase 1 |
+| Real LinkedIn alert `.eml` files, and the phase for that import | Before `.eml` import |
 | Existing CV file and photograph | Phase 5 |
 | Second location for backups | Phase 7 |

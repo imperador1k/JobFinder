@@ -4,9 +4,9 @@
 
 **Status:** Implemented and independently reviewed on 2026-12-10. The review added a shutdown time limit (`http/close-app.ts`) and atomic migrations. Final verification found and fixed one more problem: two processes opening a brand-new database at once could fail with `database is locked` (`enableWal` in `database/client.ts`).
 
-**Known issues:** The review also found three minor problems. The owner accepted them on 2026-12-10 as work for Phase 1. **None of them is fixed yet.**
+**Issues left for Phase 1:** The review also found three minor problems. All three were fixed at the start of [Phase 1](2026-12-10-phase-1-job-ingestion.md), which describes the final solutions. At `info`, request lines still include `Host` and the full URL, so keep sensitive data out of query strings. The table shows them as they were in Phase 0.
 
-| Open issue | Where | Suggested fix |
+| Issue | Where | Suggested fix |
 |---|---|---|
 | A worker heartbeat dated in the future counts as `running`, for example after the server clock is corrected backwards. | `workerState` in `apps/server/src/http/health.route.ts` | Treat a heartbeat more than 90 seconds ahead as `stale`, with a test. |
 | Some header values can reach the logs. With `LOG_LEVEL=trace`, a malformed request logs its raw bytes, including the Tailscale login. At `info`, request lines include `Host` and the full URL. The comment saying header values are never logged is too broad. Until fixed, do not use `trace` in production. | Fastify logging in `apps/server/src/http/app.ts`; comment in `access-control.ts` | Remove `rawPacket` from logged errors and narrow the comment. Keep sensitive data out of query strings. |

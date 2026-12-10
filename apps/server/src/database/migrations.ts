@@ -46,7 +46,11 @@ export function runMigrations(db: Database, migrationsFolder = MIGRATIONS_FOLDER
       }
 
       const broken = db.sqlite.pragma('foreign_key_check') as unknown[];
-      if (broken.length > 0) throw new Error(`It would leave ${broken.length} broken foreign key reference(s)`);
+      if (broken.length > 0) {
+        // The code lets startup errors show this message, as they show those of SQLite.
+        const message = `It would leave ${broken.length} broken foreign key reference(s)`;
+        throw Object.assign(new Error(message), { code: 'FOREIGN_KEY_CHECK' });
+      }
     });
   } catch (error) {
     throw new Error('The database was left unchanged', { cause: error });

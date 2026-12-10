@@ -1,12 +1,14 @@
 // Starts the compiled entry points as real processes. `npm test` compiles them first.
 import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { type AddressInfo, connect, createServer, type Server } from 'node:net';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { healthResponseSchema } from '@jobfinder/shared';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { openDatabase } from './database/client.ts';
+import { readHeartbeat } from './database/heartbeats.ts';
 
 interface Running {
   child: ChildProcess;
@@ -19,7 +21,7 @@ let folder: string;
 let port: number;
 let started: Running[];
 
-function start(entry: 'api' | 'worker' | 'migrate', env: Record<string, string> = {}): Running {
+function start(entry: 'api' | 'worker' | 'migrate' | 'import' | 'itjobs-check', env: Record<string, string> = {}): Running {
   const child = spawn(process.execPath, [resolve(import.meta.dirname, `../dist/${entry}.main.js`)], {
     cwd: folder,
     env: { SystemRoot: process.env.SystemRoot, NODE_ENV: 'test', DATA_DIR: join(folder, 'data'), PORT: String(port), ...env },
@@ -78,10 +80,46 @@ describe('with a migrated database', { timeout: 30_000 }, () => {
     expect(await health()).toMatchObject({ statusCode: 200, database: { ok: true } });
   });
 
-  test('the worker runs without the API', async () => {
-    const worker = start('worker');
-    await vi.waitFor(() => expect(worker.output()).toContain('Worker started'), WAIT);
-    expect(worker.child.exitCode).toBeNull();
+  test('the worker does its work without the API', async () => {
+    const db = openDatabase(join(folder, 'data', 'jobfinder.db'));
+    try {
+      expect(readHeartbeat(db, 'worker')).toBeNull();
+      const before = Date.now();
+      const worker = start('worker');
+
+      // The heartbeat is the worker's own write, seen here through a separate connection.
+      const beat = await vi.waitFor(() => {
+        const found = readHeartbeat(db, 'worker');
+        expect(found, worker.output()).not.toBeNull();
+        return found!.getTime();
+      }, WAIT);
+      expect(beat).toBeGreaterThanOrEqual(before);
+      expect(beat).toBeLessThanOrEqual(Date.now());
+
+      expect(worker.child.exitCode).toBeNull();
+      await expect(health()).rejects.toMatchObject({ cause: { code: 'ECONNREFUSED' } });
+    } finally {
+      db.close();
+    }
+  });
+
+  test('the API never logs the identity of a malformed request, even at trace level', async () => {
+    const api = start('api', { LOG_LEVEL: 'trace' });
+    await vi.waitFor(health, WAIT);
+    const socket = connect({ host: '127.0.0.1', port }).on('error', () => undefined);
+    socket.resume().write('GET / HTTP/1.1\r\nTailscale-User-Login: canary@example.com\r\nbroken header\r\n\r\n');
+    await once(socket, 'close');
+
+    await vi.waitFor(() => expect(api.output()).toContain('client error'), WAIT);
+    expect(api.output()).not.toContain('canary');
+    expect(api.output()).not.toContain([...Buffer.from('canary')].join(','));
+  });
+
+  test('itjobs-check explains how to get the missing key', async () => {
+    const running = start('itjobs-check');
+    expect(await running.exitCode).toBe(78);
+    expect(running.output()).toContain('ITJOBS_API_KEY is missing');
+    expect(running.output()).not.toContain('    at ');
   });
 
   const otherAddress = Object.values(networkInterfaces())
@@ -152,4 +190,12 @@ describe.each(['api', 'worker'] as const)('%s refuses to start', { timeout: 30_0
     expect(running.output()).toContain('PORT');
     expect(running.output()).not.toContain('hunter2');
   });
+});
+
+test('import refuses while real listings are paused, before reading the key or the database', async () => {
+  const running = start('import', { ITJOBS_API_KEY: 'a-key-that-must-not-be-used' });
+  expect(await running.exitCode).toBe(78);
+  expect(running.output()).toContain('Real ITJobs imports are paused');
+  expect(running.output()).not.toMatch(/ {4}at |a-key-that/);
+  expect(existsSync(join(folder, 'data'))).toBe(false);
 });

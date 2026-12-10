@@ -42,7 +42,7 @@ export function createAccessCheck({ allowedLogin, publicOrigin }: AccessRules) {
     const problem = findProblem(request);
     if (problem === null) return false;
 
-    // The reason is a fixed text: header values are never logged.
+    // The reason is a fixed text, so the rejected identity stays out of the logs.
     request.log.warn({ reason: problem.reason }, 'Request rejected');
     if (problem.status === 401) sendError(reply, 401, 'unauthenticated', 'Open JobFinder through Tailscale.');
     else sendError(reply, 403, 'forbidden', 'This request is not allowed.');

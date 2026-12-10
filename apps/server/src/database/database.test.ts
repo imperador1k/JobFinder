@@ -1,7 +1,7 @@
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import BetterSqlite3 from 'better-sqlite3';
@@ -182,6 +182,26 @@ describe('migrations', () => {
     expect(readHeartbeat(db, 'worker')).toEqual(t0);
   });
 
+  test('a Phase 0 database gets the job tables and keeps its data', () => {
+    const current = resolve(import.meta.dirname, '../../drizzle');
+    const phase0 = join(folder, 'phase-0');
+    mkdirSync(join(phase0, 'meta'), { recursive: true });
+    copyFileSync(join(current, '0000_process_heartbeats.sql'), join(phase0, '0000_process_heartbeats.sql'));
+    const journal = JSON.parse(readFileSync(join(current, 'meta/_journal.json'), 'utf8'));
+    writeFileSync(join(phase0, 'meta/_journal.json'), JSON.stringify({ ...journal, entries: journal.entries.slice(0, 1) }));
+
+    const db = open();
+    runMigrations(db, phase0);
+    recordHeartbeat(db, 'worker', t0);
+    expect(schemaProblem(db)).toBe('outdated');
+
+    runMigrations(db);
+    expect(schemaProblem(db)).toBeUndefined();
+    expect(readHeartbeat(db, 'worker')).toEqual(t0);
+    const tables = db.sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").pluck().all();
+    expect(tables).toEqual(expect.arrayContaining(['jobs', 'job_listings', 'source_syncs']));
+  });
+
   describe('that rebuild a table', () => {
     function writeMigrations(...steps: string[]): string {
       const migrations = join(folder, 'migrations');
@@ -267,8 +287,19 @@ describe('startup errors', () => {
     expect(describeStartupError(new ConfigError('PORT is wrong'))).toBe('PORT is wrong');
   });
 
-  test('include the underlying cause', () => {
-    const error = new Error('Query failed', { cause: new Error('attempt to write a readonly database') });
-    expect(describeStartupError(error)).toBe('Query failed. Cause: attempt to write a readonly database');
+  test('include the underlying cause from the system or SQLite', () => {
+    const cause = Object.assign(new Error('attempt to write a readonly database'), { code: 'SQLITE_READONLY' });
+    expect(describeStartupError(new Error('Query failed', { cause }))).toBe('Query failed. Cause: attempt to write a readonly database');
+  });
+
+  test('name, without quoting, any other cause, whose message can repeat what a library read', () => {
+    let parsing: unknown;
+    try {
+      JSON.parse('Ondina Vasconcelos escreveu isto');
+    } catch (error) {
+      parsing = error;
+    }
+    const fetching = new TypeError('fetch failed', { cause: parsing });
+    expect(describeStartupError(new Error('Check failed', { cause: fetching }))).toBe('Check failed. Cause: TypeError. Cause: SyntaxError');
   });
 });

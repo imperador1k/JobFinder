@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { ConfigError, loadConfig } from './config.ts';
+import { ConfigError, ITJOBS_KEY_PLACEHOLDER, loadConfig, loadItJobsKey } from './config.ts';
 
 const production = {
   NODE_ENV: 'production',
@@ -50,6 +51,24 @@ test('errors are ConfigErrors that never include the value', () => {
   const load = () => loadConfig({ PORT: 'hunter2', NODE_ENV: 'hunter2', PUBLIC_ORIGIN: 'hunter2' });
   expect(load).toThrow(ConfigError);
   expect(load).not.toThrow(/hunter2/);
+});
+
+describe('the ITJobs key', () => {
+  test('is read only on request and never becomes part of the configuration', () => {
+    const env = { ITJOBS_API_KEY: ' abc123 ' };
+    expect(loadItJobsKey(env)).toBe('abc123');
+    expect(JSON.stringify(loadConfig(env))).not.toContain('abc123');
+  });
+
+  test.each([undefined, '', '  ', ITJOBS_KEY_PLACEHOLDER])('%j counts as missing', (ITJOBS_API_KEY) => {
+    expect(() => loadItJobsKey({ ITJOBS_API_KEY })).toThrow(ConfigError);
+    expect(() => loadItJobsKey({ ITJOBS_API_KEY })).toThrow(/ITJOBS_API_KEY is missing/);
+  });
+
+  test('has this placeholder in .env.example', () => {
+    const example = readFileSync(resolve(import.meta.dirname, '../../../../.env.example'), 'utf8');
+    expect(example).toContain(`\nITJOBS_API_KEY=${ITJOBS_KEY_PLACEHOLDER}\n`);
+  });
 });
 
 describe('production', () => {

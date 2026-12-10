@@ -58,6 +58,10 @@ describe('describeHealth', () => {
     );
   });
 
+  test('a stopped worker whose last time is not reliable', () => {
+    expect(withWorker({ state: 'stale', lastBeatAt: null })[2]).toBe('Sem resposta');
+  });
+
   test('a worker that never ran', () => {
     expect(withWorker({ state: 'never_seen', lastBeatAt: null })[2]).toBe('Ainda não iniciado');
   });

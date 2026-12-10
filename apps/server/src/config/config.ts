@@ -1,5 +1,6 @@
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
+import { LOG_LEVELS, type LogLevel } from '../logging.ts';
 
 /** Added by the Vite proxy during development. Production configuration rejects it. */
 const DEVELOPMENT_LOGIN = 'developer@localhost';
@@ -26,7 +27,7 @@ const environmentSchema = z
     DATA_DIR: z.string().optional(),
     ALLOWED_TAILSCALE_LOGIN: z.string().toLowerCase().optional(),
     PUBLIC_ORIGIN: z.string().refine(isOrigin, 'must be an origin such as https://server.example.ts.net:8444').optional(),
-    LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
+    LOG_LEVEL: z.enum(LOG_LEVELS).default('info'),
   })
   .superRefine((env, context) => {
     if (env.NODE_ENV !== 'production') return;
@@ -48,7 +49,7 @@ export interface Config {
   databasePath: string;
   allowedLogin: string;
   publicOrigin: string;
-  logLevel: 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace';
+  logLevel: LogLevel;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
@@ -74,4 +75,15 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     publicOrigin: values.PUBLIC_ORIGIN ?? DEVELOPMENT_ORIGIN,
     logLevel: values.LOG_LEVEL,
   };
+}
+
+export const ITJOBS_KEY_PLACEHOLDER = 'replace-with-your-key';
+
+/** Apart from loadConfig, so that the API process never holds the key. */
+export function loadItJobsKey(env: NodeJS.ProcessEnv): string {
+  const key = env.ITJOBS_API_KEY?.trim();
+  if (!key || key === ITJOBS_KEY_PLACEHOLDER) {
+    throw new ConfigError('ITJOBS_API_KEY is missing. Request a free key at https://www.itjobs.pt/api and add it to the .env file');
+  }
+  return key;
 }

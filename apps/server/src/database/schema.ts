@@ -1,7 +1,127 @@
-import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { type SQL, sql } from 'drizzle-orm';
+import { type AnySQLiteColumn, check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import type { JobFacts } from '../modules/facts/facts.ts';
+import {
+  COMPLETENESS, CONTRACTS, CURRENCIES, EMPLOYMENT_TYPES, type Location, SALARY_PERIODS, SALARY_TAXES, SOURCES,
+  WORK_MODELS,
+} from '../modules/facts/taxonomy.ts';
+
+export type { Contract, EmploymentType } from '../modules/facts/taxonomy.ts';
+
+const time = (name: string) => integer(name, { mode: 'timestamp_ms' });
+const list = <T extends string>(name: string) => text(name, { mode: 'json' }).$type<T[]>().notNull();
+
+/** The values are fixed lists from the code, never input, so writing them into the SQL is safe. */
+function oneOf(column: AnySQLiteColumn, values: readonly string[]): SQL {
+  return sql`${column} IN (${sql.raw(values.map((value) => `'${value}'`).join(', '))})`;
+}
+const isArray = (column: AnySQLiteColumn) => sql`json_valid(${column}) AND json_type(${column}) = 'array'`;
 
 /** Lets the API show whether the separate worker process is alive. */
 export const processHeartbeats = sqliteTable('process_heartbeats', {
   name: text('name', { enum: ['worker'] }).primaryKey(),
-  beatAt: integer('beat_at', { mode: 'timestamp_ms' }).notNull(),
+  beatAt: time('beat_at').notNull(),
 });
+
+/**
+ * One vacancy. It has no details of its own: those stay in its listings, one per source, so a second
+ * source can add information without overwriting the first.
+ */
+export const jobs = sqliteTable('jobs', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  createdAt: time('created_at').notNull(),
+});
+
+/**
+ * What one source says about a vacancy, in fixed values only. No column holds text from the source:
+ * no title, company, description or original answer. Null, 'unknown' and empty lists mean "not stated".
+ */
+export const jobListings = sqliteTable(
+  'job_listings',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    jobId: integer('job_id').notNull().references(() => jobs.id),
+    source: text('source', { enum: SOURCES }).notNull(),
+    /** Digits only. */
+    externalId: text('external_id').notNull(),
+    /** Built from the id alone, so it carries no title. */
+    url: text('url').notNull(),
+    /** Whether the text was long enough to judge the vacancy. The text itself is not kept. */
+    completeness: text('completeness', { enum: COMPLETENESS }).notNull(),
+
+    locations: list<Location>('locations'),
+    countryCode: text('country_code'),
+    workModel: text('work_model', { enum: WORK_MODELS }).notNull(),
+    employmentTypes: list<(typeof EMPLOYMENT_TYPES)[number]>('employment_types'),
+    contracts: list<(typeof CONTRACTS)[number]>('contracts'),
+
+    /** Exactly as published. The period says what the amounts mean; never read them without it. */
+    salaryMin: integer('salary_min'),
+    salaryMax: integer('salary_max'),
+    salaryCurrency: text('salary_currency', { enum: CURRENCIES }),
+    salaryPeriod: text('salary_period', { enum: SALARY_PERIODS }),
+    salaryTax: text('salary_tax', { enum: SALARY_TAXES }),
+
+    /** Codes found in the text, checked by jobFactsSchema before every write. */
+    facts: text('facts', { mode: 'json' }).$type<JobFacts>().notNull(),
+    factsVersion: integer('facts_version').notNull(),
+
+    publishedAt: time('published_at'),
+    sourceUpdatedAt: time('source_updated_at'),
+    firstSeenAt: time('first_seen_at').notNull(),
+    lastSeenAt: time('last_seen_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('job_listings_source_external_id').on(table.source, table.externalId),
+    index('job_listings_job_id').on(table.jobId),
+    // A second line of defence for code that skips listingSchema. The lists and facts are checked for their
+    // shape only: their contents are checked by the strict schemas, so new codes need no migration.
+    check(
+      'job_listings_external_id_digits',
+      sql`length(${table.externalId}) BETWEEN 1 AND 15 AND ${table.externalId} NOT GLOB '*[^0-9]*'`,
+    ),
+    check('job_listings_url_from_id', sql`${table.url} = 'https://www.itjobs.pt/oferta/' || ${table.externalId}`),
+    check('job_listings_source', oneOf(table.source, SOURCES)),
+    check('job_listings_completeness', oneOf(table.completeness, COMPLETENESS)),
+    check('job_listings_work_model', oneOf(table.workModel, WORK_MODELS)),
+    check('job_listings_country_code', sql`${table.countryCode} IS NULL OR ${table.countryCode} GLOB '[A-Z][A-Z]'`),
+    check('job_listings_lists', sql`${isArray(table.locations)} AND ${isArray(table.employmentTypes)} AND ${isArray(table.contracts)}`),
+    check('job_listings_facts', sql`json_valid(${table.facts}) AND json_type(${table.facts}) = 'object'`),
+    check(
+      'job_listings_salary_has_units',
+      sql`(${table.salaryMin} IS NULL AND ${table.salaryMax} IS NULL)
+        = (${table.salaryCurrency} IS NULL) AND (${table.salaryCurrency} IS NULL) = (${table.salaryPeriod} IS NULL)`,
+    ),
+    check(
+      'job_listings_salary_values',
+      sql`(${table.salaryCurrency} IS NULL OR ${oneOf(table.salaryCurrency, CURRENCIES)})
+        AND (${table.salaryPeriod} IS NULL OR ${oneOf(table.salaryPeriod, SALARY_PERIODS)})
+        AND (${table.salaryTax} IS NULL OR ${oneOf(table.salaryTax, SALARY_TAXES)})`,
+    ),
+  ],
+);
+
+/** One attempt to import everything from one source. */
+export const sourceSyncs = sqliteTable(
+  'source_syncs',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    source: text('source', { enum: SOURCES }).notNull(),
+    status: text('status', { enum: ['running', 'completed', 'failed'] }).notNull(),
+    startedAt: time('started_at').notNull(),
+    /** Last progress. A running import that stays silent for too long was interrupted. */
+    activeAt: time('active_at').notNull(),
+    finishedAt: time('finished_at'),
+    created: integer('created').notNull().default(0),
+    updated: integer('updated').notNull().default(0),
+    unchanged: integer('unchanged').notNull().default(0),
+    rejected: integer('rejected').notNull().default(0),
+    /** Fixed text and numbers only. */
+    error: text('error'),
+  },
+  (table) => [
+    index('source_syncs_source_started_at').on(table.source, table.startedAt),
+    // Two imports of one source can never run at once.
+    uniqueIndex('source_syncs_one_running').on(table.source).where(sql`${table.status} = 'running'`),
+  ],
+);
