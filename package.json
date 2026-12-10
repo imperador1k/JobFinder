@@ -1,0 +1,26 @@
+{
+  "name": "jobfinder",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0 <25"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "tsc -b && npm run build -w @jobfinder/web",
+    "test": "tsc -b && vitest run",
+    "check": "npm run build && vitest run",
+    "db:generate": "npm run db:generate -w @jobfinder/server",
+    "db:migrate": "tsc -b && node apps/server/dist/migrate.main.js"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

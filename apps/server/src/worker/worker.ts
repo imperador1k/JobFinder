@@ -1,0 +1,26 @@
+import { setTimeout as wait } from 'node:timers/promises';
+import type { Logger } from 'pino';
+import type { Database } from '../database/client.ts';
+import { recordHeartbeat } from '../database/heartbeats.ts';
+
+export interface WorkerDependencies {
+  db: Database;
+  logger: Logger;
+  signal: AbortSignal;
+  intervalMs?: number;
+  now?: () => Date;
+}
+
+/** Phase 0 only reports that the worker is alive. Later phases take tasks from the queue here. */
+export async function runWorker(deps: WorkerDependencies): Promise<void> {
+  const { db, logger, signal, intervalMs = 30_000, now = () => new Date() } = deps;
+  while (!signal.aborted) {
+    try {
+      recordHeartbeat(db, 'worker', now());
+    } catch (error) {
+      logger.error({ err: error }, 'Heartbeat failed');
+    }
+    // Rejects only when the signal is aborted, which the loop condition handles.
+    await wait(intervalMs, undefined, { signal }).catch(() => undefined);
+  }
+}
