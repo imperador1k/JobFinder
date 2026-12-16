@@ -78,3 +78,21 @@ test.each([
   expect(ids).toHaveLength(100);
   expect(error).toMatchObject({ kind: 'incomplete', message: expect.stringContaining(message) });
 });
+
+test('a rejected item does not hide a later usable copy of the same listing', async () => {
+  fake.maxLimit = 1;
+  fake.items = [{ id: 7 }, itJobsItem({ id: 8 })];
+  // A new listing shifts the corrected copy of 7 to page two.
+  fake.next = [() => false, () => {
+    fake.items = items(6, 3);
+    return false;
+  }];
+  expect(await fetchAll()).toEqual({ ids: ['7', '8'], rejected: 1, error: undefined, pages: [1, 2, 3] });
+});
+
+test('counts distinct listings by the same numeric id used for storage', async () => {
+  fake.items = [itJobsItem({ id: '007' }), itJobsItem({ id: 7 })];
+  const { ids, error } = await fetchAll();
+  expect(ids).toEqual(['7']);
+  expect(error).toMatchObject({ kind: 'incomplete' });
+});

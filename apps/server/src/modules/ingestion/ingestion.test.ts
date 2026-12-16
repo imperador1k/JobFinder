@@ -247,3 +247,27 @@ test('other processes can write while a page is being downloaded', async () => {
     other.close();
   }
 });
+
+test('a replaced import cannot report success after its last page', async () => {
+  const result = await run({
+    name: 'itjobs',
+    async *fetchAll() {
+      yield { listings: [], rejected: 0 };
+      db.sqlite.exec("UPDATE source_syncs SET status = 'failed', error = 'interrupted'");
+    },
+  });
+  expect(result).toMatchObject({ status: 'failed', error: 'interrupted' });
+  expect(syncs()).toMatchObject([{ status: 'failed', error: 'interrupted' }]);
+});
+
+test('cancellation while waiting for the last page prevents saving it', async () => {
+  const result = await run({
+    name: 'itjobs',
+    async *fetchAll() {
+      stop.abort();
+      yield { listings: [], rejected: 1 };
+    },
+  });
+  expect(result).toMatchObject({ status: 'failed', error: 'interrupted', rejected: 0 });
+  expect(syncs()).toMatchObject([{ status: 'failed', rejected: 0 }]);
+});

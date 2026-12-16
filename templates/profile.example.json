@@ -1,0 +1,21 @@
+{
+  "name": "Alex Example",
+  "location": "Portugal",
+  "email": "alex@example.org",
+  "github": "example",
+  "linkedin": "example",
+  "education": "Computer Engineering student",
+  "languages": "Portuguese and English",
+  "headlines": [
+    {"title": "Computer Engineering Student", "summary": "Interested in backend engineering and Linux.", "tags": []}
+  ],
+  "skills": [
+    {"group": "Backend", "text": "Node.js", "tags": ["NODEJS"]},
+    {"group": "Systems", "text": "Linux", "tags": ["LINUX"]}
+  ],
+  "projects": [
+    {"name": "Example API", "stack": "Node.js", "bullets": ["Built a local API and tested invalid inputs."], "tags": ["NODEJS"]},
+    {"name": "Example Lab", "stack": "Linux", "bullets": ["Monitored a local service and checked logs."], "tags": ["LINUX"]}
+  ],
+  "freelance": "Built responsive websites."
+}

@@ -1,7 +1,7 @@
 import type { Logger } from 'pino';
 import { type JobSource, type ListingBatch, SourceError } from '../source.ts';
 import type { ItJobsClient } from './client.ts';
-import { normalizeItem } from './normalize.ts';
+import { normalizeItem, readListingId } from './normalize.ts';
 
 /** The maximum is not documented. If ITJobs uses a smaller size, the size in its answer is followed. */
 const PAGE_SIZE = 100;
@@ -14,7 +14,8 @@ export function createItJobsSource(client: ItJobsClient, logger: Logger): JobSou
   return {
     name: 'itjobs',
     async *fetchAll(signal): AsyncGenerator<ListingBatch> {
-      const seen = new Set<string>();
+      // A rejected copy counts towards the announced total but may be repaired on a later page.
+      const seen = new Map<string, 'rejected' | 'accepted'>();
       let withoutId = 0;
       let smallestTotal = Number.POSITIVE_INFINITY;
 
@@ -26,18 +27,19 @@ export function createItJobsSource(client: ItJobsClient, logger: Logger): JobSou
         const before = seen.size + withoutId;
 
         for (const result of results) {
-          const id = readId(result);
+          const id = readListingId(result);
           // New listings push others to the next page, so some appear twice.
-          if (id !== null && seen.has(id)) continue;
+          if (id !== null && seen.get(id) === 'accepted') continue;
           if (id === null) withoutId++;
-          else seen.add(id);
 
           const item = normalizeItem(result);
           if (item === null) {
+            if (id !== null) seen.set(id, 'rejected');
             batch.rejected++;
             logger.warn({ source: 'itjobs', page, externalId: id }, 'Listing that could not be used');
             continue;
           }
+          seen.set(item.listing.externalId, 'accepted');
           batch.listings.push(item.listing);
           for (const field of item.ignored) ignoredFields[field] = (ignoredFields[field] ?? 0) + 1;
         }
@@ -45,7 +47,7 @@ export function createItJobsSource(client: ItJobsClient, logger: Logger): JobSou
         if (Object.keys(ignoredFields).length > 0) {
           logger.warn({ source: 'itjobs', page, ignoredFields }, 'Some fields could not be understood');
         }
-        if (results.length > 0 && seen.size + withoutId === before) {
+        if (results.length > 0 && batch.listings.length === 0 && seen.size + withoutId === before) {
           throw new SourceError('incomplete', `ITJobs repeated the same listings on page ${page}`);
         }
         yield batch;
@@ -59,11 +61,4 @@ export function createItJobsSource(client: ItJobsClient, logger: Logger): JobSou
       }
     },
   };
-}
-
-/** Only an id made of digits counts. Any other text in its place is never repeated, not even in the log. */
-function readId(result: unknown): string | null {
-  const id = typeof result === 'object' && result !== null && 'id' in result ? result.id : null;
-  const text = typeof id === 'number' || typeof id === 'string' ? String(id).trim() : '';
-  return /^\d{1,15}$/.test(text) ? text : null;
 }

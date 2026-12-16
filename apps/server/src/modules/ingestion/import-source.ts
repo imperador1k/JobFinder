@@ -36,21 +36,28 @@ export async function importSource(source: JobSource, deps: ImportDependencies):
 
   let error: string | null = null;
   try {
+    signal.throwIfAborted();
     // Pages arrive here already downloaded: no transaction is open while waiting for the network.
     for await (const batch of source.fetchAll(signal)) {
+      signal.throwIfAborted();
       const saved = saveBatch(db, syncId, batch, now());
       for (const key of Object.keys(counts) as (keyof typeof counts)[]) counts[key] += saved[key];
-      signal.throwIfAborted();
     }
+    signal.throwIfAborted();
   } catch (reason) {
     error = describeFailure(reason, signal);
     if (!signal.aborted) logger.error({ err: reason, source: source.name }, 'Import failed');
   }
 
+  const finished = writeTransaction(db, () =>
+    db.orm.update(sourceSyncs)
+      .set({ status: error === null ? 'completed' : 'failed', error, finishedAt: now() })
+      .where(isRunning(syncId))
+      .run(),
+  );
+  // A newer import may have taken over even after we saved the final batch.
+  if (finished.changes === 0) error = 'interrupted';
   const status = error === null ? 'completed' : 'failed';
-  writeTransaction(db, () => {
-    db.orm.update(sourceSyncs).set({ status, error, finishedAt: now() }).where(isRunning(syncId)).run();
-  });
   logger.info({ source: source.name, status, error, ...counts }, 'Import finished');
   return { status, error, ...counts };
 }

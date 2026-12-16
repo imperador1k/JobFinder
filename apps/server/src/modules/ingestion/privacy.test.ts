@@ -254,7 +254,9 @@ describe('the database holds only allowed values', () => {
       'facts', 'facts_version', 'published_at', 'source_updated_at', 'first_seen_at', 'last_seen_at',
     ]);
     const tables = db.sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").pluck().all();
-    expect(tables).toEqual(['__drizzle_migrations', 'job_listings', 'jobs', 'process_heartbeats', 'source_syncs']);
+    expect(tables).toEqual([
+      '__drizzle_migrations', 'discovery_settings', 'job_listings', 'jobs', 'opportunities', 'process_heartbeats', 'source_syncs',
+    ]);
   });
 
   describe('saving refuses, and writes nothing, when given', () => {

@@ -23,6 +23,7 @@ export async function createTestApp(logLevel: LogLevel = 'trace') {
 
   const logs: string[] = [];
   const app = await buildApp({
+    dataDir: folder,
     db,
     version: '1.2.3',
     allowedLogin: 'owner@example.com',

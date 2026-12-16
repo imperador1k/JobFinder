@@ -1,0 +1,149 @@
+import { afterEach, beforeEach, expect, test } from 'vitest';
+import { boards, defaults, emptyDetails } from '@jobfinder/shared';
+import { readBoard } from '../modules/discovery/boards.ts';
+import { dailyDue, discover, due, inbox, setPreferences } from '../modules/discovery/store.ts';
+import { createTestApp, ownerHeaders, publicOrigin, type TestApp } from './test-app.ts';
+
+let t: TestApp;
+beforeEach(async () => {
+  t = await createTestApp();
+});
+afterEach(async () => t.close());
+const headers = { ...ownerHeaders, origin: publicOrigin };
+const url = '/api/v1/discovery';
+const ref = { source: 'LinkedIn', id: '123' };
+const add = () => t.app.inject({ method: 'POST', url: url + '/links', headers, payload: [ref, ref] });
+const item = {
+  id: '1212',
+  name: 'Junior Backend Developer Node.js private@example.org',
+  typeOfEmployment: { id: 'permanent', label: 'Full-time' },
+  location: { country: 'pt', city: 'Lisboa', hybrid: true },
+  releasedDate: '2026-12-10T00:00:00.000Z',
+};
+const at = Date.parse('2026-12-10T08:00:00Z');
+
+test('existing identity and origin checks protect new routes', async () => {
+  expect((await t.app.inject({ url })).statusCode).toBe(401);
+  expect(
+    (await t.app.inject({ method: 'POST', url: url + '/links', headers: ownerHeaders, payload: [ref] })).statusCode,
+  ).toBe(403);
+  expect(inbox(t.db).items).toHaveLength(0);
+});
+test('deduplicates across imports and preserves feedback and preferences', async () => {
+  expect((await add()).json()).toEqual({ added: 1 });
+  expect(
+    (
+      await t.app.inject({
+        method: 'PATCH',
+        url: url + '/item',
+        headers,
+        payload: { ref, state: 'saved', details: { ...emptyDetails, paid: 'no' } },
+      })
+    ).statusCode,
+  ).toBe(200);
+  expect((await add()).json()).toEqual({ added: 0 });
+  expect(
+    (await t.app.inject({ method: 'PUT', url: url + '/preferences', headers, payload: { ...defaults, commute: 60 } }))
+      .statusCode,
+  ).toBe(200);
+  const res = await t.app.inject({ url, headers });
+  expect(res.headers['cache-control']).toBe('no-store');
+  expect(res.json()).toMatchObject({
+    items: [{ ...ref, state: 'saved', match: { status: 'excluded' } }],
+    preferences: { commute: 60 },
+  });
+});
+test('rejects unknown fields and invalid preferences without echoing input', async () => {
+  const secret = 'private@example.org';
+  for (const payload of [[{ ...ref, title: secret }], [{ ...ref, id: secret }], [{ ...ref, source: 'itjobs' }]]) {
+    const res = await t.app.inject({ method: 'POST', url: url + '/links', headers, payload });
+    expect(res.statusCode).toBe(400);
+    expect(res.body + t.logs()).not.toContain(secret);
+  }
+  expect(
+    (
+      await t.app.inject({
+        method: 'PUT',
+        url: url + '/preferences',
+        headers,
+        payload: { ...defaults, classStart: '20:00' },
+      })
+    ).statusCode,
+  ).toBe(400);
+  expect(inbox(t.db)).toMatchObject({ items: [], preferences: defaults });
+});
+test('public boards retain codes only and ignore irrelevant rows', () => {
+  const rows = readBoard('Devoteam', {
+    content: [item, { ...item, name: 'Distributed Cloud | Career Manager' }, { ...item, location: { country: 'fr' } }],
+  });
+  expect(rows).toHaveLength(1);
+  expect(rows[0]?.details).toMatchObject({
+    workload: 'full_time',
+    contract: null,
+    model: 'hybrid',
+    district: 'LISBOA',
+    role: 'BACKEND_DEVELOPMENT',
+    seniority: 'JUNIOR',
+  });
+  expect(JSON.stringify(rows)).not.toContain('private');
+  expect(() => readBoard('BoschGroup', { content: [{ other: 'invalid' }] })).toThrow();
+});
+test('partial failure does not roll back working boards and duplicate runs do not overlap', async () => {
+  const load = async (b: Parameters<typeof readBoard>[0]) => {
+    if (b === 'Devoteam') throw Error('private@example.org');
+    return readBoard(b, { content: [item] });
+  };
+  const signal = new AbortController().signal;
+  const run = () => discover(t.db, at, signal, load);
+  const first = run();
+  expect(await run()).toBeNull();
+  expect(await first).toEqual({ added: boards.length - 1, failed: ['Devoteam'], at });
+  expect((await run())?.added).toBe(0);
+  expect(JSON.stringify(inbox(t.db)) + t.logs()).not.toContain('private');
+});
+test('daily search is opt-in, respects Lisbon DST and catches up once', async () => {
+  expect(due(Date.parse('2026-07-07T06:00:00Z'))).toBe(true);
+  expect(due(Date.parse('2026-12-07T06:59:59Z'))).toBe(false);
+  expect(dailyDue(t.db, at)).toBe(false);
+  setPreferences(t.db, { ...defaults, daily: true });
+  expect(dailyDue(t.db, at)).toBe(true);
+  await discover(t.db, at, new AbortController().signal, async () => [], true);
+  expect(dailyDue(t.db, at + 60000)).toBe(false);
+  expect(dailyDue(t.db, at + 86400000)).toBe(true);
+});
+test('aborting frees the lease and commits no partial data', async () => {
+  const stop = new AbortController();
+  const run = discover(t.db, at, stop.signal, async (b) => readBoard(b, { content: [item] }));
+  stop.abort();
+  await expect(run).rejects.toThrow();
+  expect(inbox(t.db).items).toEqual([]);
+  expect(await discover(t.db, at, new AbortController().signal, async () => [])).not.toBeNull();
+});
+
+test('rejects source text inside structured edits and keeps it out of SQLite and logs', async () => {
+  await add();
+  const marker = 'private@example.org';
+  for (const extra of [{ title: marker }, { skills: [marker] }, { role: marker }]) {
+    const res = await t.app.inject({
+      method: 'PATCH',
+      url: url + '/item',
+      headers,
+      payload: { ref, details: { ...emptyDetails, ...extra } },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.body).not.toContain(marker);
+  }
+  const rows = t.db.sqlite.prepare('SELECT * FROM opportunities').all();
+  expect(JSON.stringify(rows) + t.logs()).not.toContain(marker);
+  expect(inbox(t.db).items[0]?.details).toEqual(emptyDetails);
+});
+
+test.each([
+  ['Lisbon', 'LISBOA'],
+  ['Oeiras', 'LISBOA'],
+  ['Ovar', 'AVEIRO'],
+  ['Portugal', null],
+])('recognises district for %s without guessing from a country', (city, expected) => {
+  const content = [{ ...item, location: { country: 'pt', city } }];
+  expect(readBoard('BoschGroup', { content })[0]?.details.district).toBe(expected);
+});

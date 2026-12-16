@@ -18,7 +18,8 @@
     "db:generate": "npm run db:generate -w @jobfinder/server",
     "db:migrate": "tsc -b && node apps/server/dist/migrate.main.js",
     "jobs:import": "tsc -b && node --env-file-if-exists=.env apps/server/dist/import.main.js",
-    "itjobs:check": "tsc -b && node --env-file-if-exists=.env apps/server/dist/itjobs-check.main.js"
+    "itjobs:check": "tsc -b && node --env-file-if-exists=.env apps/server/dist/itjobs-check.main.js",
+    "cv": "tsc -b && node apps/server/dist/cv.main.js"
   },
   "devDependencies": {
     "@types/node": "24.19.4",

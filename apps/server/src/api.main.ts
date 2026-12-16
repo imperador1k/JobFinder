@@ -14,6 +14,7 @@ const webRoot = resolve(import.meta.dirname, '../../web/dist');
 await runService('api', async ({ config, db, logger, signal }) => {
   const { version } = JSON.parse(readFileSync(packageFile, 'utf8')) as { version: string };
   const app = await buildApp({
+    dataDir: config.dataDir,
     db,
     version,
     allowedLogin: config.allowedLogin,

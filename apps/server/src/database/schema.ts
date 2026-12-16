@@ -125,3 +125,22 @@ export const sourceSyncs = sqliteTable(
     uniqueIndex('source_syncs_one_running').on(table.source).where(sql`${table.status} = 'running'`),
   ],
 );
+
+// Separate from source-owned ITJobs listings. Never store messages, titles or tracking URLs.
+export const opportunities = sqliteTable('opportunities', {
+  key: text('key').primaryKey(),
+  details: text('details').notNull(),
+  state: text('state').notNull().default('new'),
+  added: integer('added').notNull(),
+  published: integer('published'),
+}, t => [
+  check('opportunity_details', sql`json_valid(${t.details}) AND json_type(${t.details}) = 'object'`),
+  check('opportunity_state', sql`${t.state} IN ('new','saved','applied','ignored')`),
+]);
+
+export const discoverySettings = sqliteTable('discovery_settings', {
+  id: integer('id').primaryKey(),
+  preferences: text('preferences'),
+  report: text('report'),
+  leaseUntil: integer('lease_until').notNull().default(0),
+}, t => [check('single_profile', sql`${t.id} = 1`)]);

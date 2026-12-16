@@ -1,9 +1,399 @@
-import { useEffect, useState } from 'react';
+import { Cv } from './Cv.tsx';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { link, states, type Inbox, type Opportunity, type State } from '@jobfinder/shared';
 import { describeHealth, fetchHealth, type HealthView } from './health.ts';
+import { Profile, ImportLinks, Edit, label } from './forms.tsx';
 
-const REFRESH_MS = 30_000;
+const REFRESH_MS = 30000;
+const names = { new: 'Novas', saved: 'Guardadas', applied: 'Candidaturas', ignored: 'Ignoradas' };
+const statuses = {
+  excluded: 'Excluída',
+  incomplete: 'Incompleta',
+  review_required: 'A confirmar',
+  recommended: 'Recomendada',
+  good_match: 'Boa opção',
+  not_recommended: 'Pouco compatível',
+};
+const date = (t: number) =>
+  new Date(t).toLocaleDateString('pt-PT', { day: 'numeric', month: 'short', timeZone: 'Europe/Lisbon' });
+const sources = [
+  [
+    'LinkedIn',
+    'https://www.linkedin.com/jobs/search/?keywords=IT%20Support%20OR%20Backend%20OR%20Linux&location=Portugal&f_E=1%2C2&f_TPR=r604800',
+  ],
+  ['Net-Empregos', 'https://www.net-empregos.com/pesquisa-empregos.asp?chaves=suporte+junior'],
+  ['Indeed', 'https://pt.indeed.com/jobs?q=junior+backend&l=Portugal'],
+];
+function Dialog({ close, children }: { close: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const el = ref.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  return (
+    <dialog ref={ref} onCancel={close} aria-label="Editar">
+      <button className="close" aria-label="Fechar" onClick={close}>
+        ×
+      </button>
+      {children}
+    </dialog>
+  );
+}
+function Arrow() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+      <path
+        d="M3 13L13 3M3 3H13V13"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+function Landscape() {
+  return (
+    <svg className="land" viewBox="0 0 420 146" aria-hidden="true">
+      <circle cx="278" cy="72" r="52" fill="#ffb571" />
+      <path fill="#bacad0" d="M0 146L130 74 168 84 235 44 345 112 420 55V146Z" />
+      <path fill="#7fa7a7" d="M55 146L174 72 218 100 252 92 331 58 420 91V146Z" />
+      <path fill="#366661" d="M90 146L188 97 245 118 355 78 420 99V146Z" />
+      <path fill="#183d3b" d="M174 146Q255 94 322 120L420 87V146Z" />
+      <path stroke="#f8d5a5" fill="none" strokeWidth="3" d="M250 146Q300 134 268 126T295 107" />
+      <path stroke="#234547" strokeWidth="2" fill="none" d="M122 42q6 -1 9 5q1 -6 8 -8M148 30q5 -1 7 3q2 -5 7 -5" />
+    </svg>
+  );
+}
 
+async function request(path = '', method = 'GET', body?: unknown) {
+  const res = await fetch('/api/v1/discovery' + path, {
+    method,
+    signal: AbortSignal.timeout(25000),
+    ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
+  });
+  if (!res.ok)
+    throw new Error(
+      res.status === 409
+        ? 'Já existe uma pesquisa em curso.'
+        : 'Não foi possível concluir o pedido. Verifica a ligação e os dados.',
+    );
+  return res.json();
+}
 export function App() {
+  const [box, setBox] = useState<Inbox>();
+  const [tab, select] = useState<State>('new');
+  const [filter, choose] = useState('active');
+  const [query, search] = useState('');
+  const [panel, show] = useState<'profile' | 'links' | Opportunity | null>(null);
+  const [busy, wait] = useState(false);
+  const [notice, tell] = useState('');
+  const [error, warn] = useState('');
+  const [count, limit] = useState(12);
+  useEffect(() => {
+    let live = true;
+    const refresh = async () => {
+      try {
+        const data = await request();
+        if (live) {
+          setBox(data);
+          warn('');
+        }
+      } catch {
+        if (live) warn('Sem ligação ao servidor. A tentar novamente…');
+      }
+    };
+    void refresh();
+    const id = setInterval(refresh, REFRESH_MS);
+    return () => {
+      live = false;
+      clearInterval(id);
+    };
+  }, []);
+  async function act(path: string, method: string, body?: unknown) {
+    if (busy) return;
+    wait(true);
+    warn('');
+    tell('');
+    try {
+      const result = await request(path, method, body);
+      setBox(await request());
+      if (path === '/links') {
+        select('new');
+        choose('active');
+        search('');
+        limit(12);
+      }
+      tell(
+        path === '/links'
+          ? result.added + ' novas vagas adicionadas. Ligações repetidas foram ignoradas.'
+          : path === '/search'
+            ? result.added + ' novas vagas nesta pesquisa.'
+            : 'Alterações guardadas.',
+      );
+      show(null);
+    } catch (e) {
+      warn(e instanceof Error ? e.message : 'Erro de ligação.');
+    } finally {
+      wait(false);
+    }
+  }
+  const all = box?.items ?? [];
+  const ref = (o: Opportunity) => ({ source: o.source, id: o.id });
+  const change = (o: Opportunity, state: State) => act('/item', 'PATCH', { ref: ref(o), state });
+  const rank = (o: Opportunity) => {
+    const d = o.details;
+    if (o.match.status === 'excluded') return -100;
+    if (o.match.score !== null) return 100 + o.match.score;
+    return (
+      (d.role && box?.preferences.roles.includes(d.role) ? 10 : 0) +
+      (['ENTRY_LEVEL', 'JUNIOR', 'INTERNSHIP', 'TRAINEE'].includes(d.seniority) ? 15 : 0) +
+      (d.district && box?.preferences.districts.includes(d.district) ? 4 : 0)
+    );
+  };
+  const rows = all
+    .filter(
+      (o) =>
+        o.state === tab &&
+        (filter === 'all' || (filter === 'active' ? o.match.status !== 'excluded' : o.match.status === filter)) &&
+        [
+          o.source,
+          o.id,
+          label(o.details.role ?? 'unknown'),
+          label(o.details.district ?? 'unknown'),
+          label(o.details.model),
+          label(o.details.workload),
+          label(o.details.seniority),
+          ...o.details.skills,
+        ]
+          .join(' ')
+          .toLowerCase()
+          .includes(query.trim().toLowerCase()),
+    )
+    .sort((a, b) => rank(b) - rank(a) || (b.published ?? b.added) - (a.published ?? a.added));
+  const report = box?.report;
+  return (
+    <main>
+      <header>
+        <strong>
+          <span>
+            <Arrow />
+          </span>{' '}
+          JobFinder
+        </strong>
+        <button className="plain" disabled={!box || busy} onClick={() => show('profile')}>
+          Preferências
+        </button>
+      </header>
+      <section className="hero">
+        <Landscape />
+        <div>
+          <small>PORTUGAL &nbsp; / &nbsp; EMPREGO EM TI</small>
+          <h1>Oportunidades</h1>
+          <div className="buttons">
+            <button disabled={!box || busy} onClick={() => act('/search', 'POST')}>
+              {busy ? 'A processar…' : 'Pesquisar vagas'}
+            </button>
+            <button className="plain" disabled={!box || busy} onClick={() => show('links')}>
+              + Adicionar
+            </button>
+          </div>
+        </div>
+      </section>
+      <div className="layout">
+        <aside>
+          <nav>
+            {states.map((t) => (
+              <button
+                key={t}
+                aria-pressed={t === tab}
+                onClick={() => {
+                  select(t);
+                  choose(t === 'new' ? 'active' : 'all');
+                  limit(12);
+                  search('');
+                }}
+              >
+                {names[t]}{' '}
+                <b>{all.filter((o) => o.state === t && (t !== 'new' || o.match.status !== 'excluded')).length}</b>
+              </button>
+            ))}
+          </nav>
+          <section>
+            <small>PESQUISA PÚBLICA</small>
+            <p>6 empresas em Portugal</p>
+            <p>
+              {report
+                ? 'Última pesquisa · ' +
+                  date(report.at) +
+                  ' às ' +
+                  new Date(report.at).toLocaleTimeString('pt-PT', {
+                    timeZone: 'Europe/Lisbon',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })
+                : 'Ainda sem pesquisas'}
+            </p>
+            {report?.failed.length ? <p className="bad">Falha em {report.failed.join(', ')}</p> : null}
+            <p>{box?.preferences.daily ? 'Diária às 07h · Lisboa' : 'Pesquisa manual'}</p>
+          </section>
+          <section>
+            <small>PROCURAR NOS PORTAIS</small>
+            {sources.map(([s, u]) => (
+              <a target="_blank" rel="noreferrer" key={s} href={u}>
+                {s}{' '}
+                <span>
+                  <Arrow />
+                </span>
+              </a>
+            ))}
+            <p>Adiciona os links ou um alerta por email em “+ Adicionar”.</p>
+          </section>
+        </aside>
+        <article>
+          <div className="filters">
+            <input
+              type="search"
+              aria-label="Filtrar"
+              placeholder="Função, fonte, distrito…"
+              value={query}
+              onChange={(e) => {
+                search(e.target.value);
+                limit(12);
+              }}
+            />
+            <select
+              aria-label="Avaliação"
+              value={filter}
+              onChange={(e) => {
+                choose(e.target.value);
+                limit(12);
+              }}
+            >
+              <option value="active">Sem excluídas</option>
+              <option value="all">Todas</option>
+              {Object.entries(statuses).map(([v, n]) => (
+                <option key={v} value={v}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div role="status">
+            {notice}
+            {!panel && error && <p className="bad">{error}</p>}
+          </div>
+          {!box ? (
+            <p>A carregar vagas…</p>
+          ) : !rows.length ? (
+            <div className="empty">
+              <h2>{!all.length ? 'Começa a tua pesquisa' : 'Sem vagas nesta seleção'}</h2>
+              <p>
+                {!all.length
+                  ? 'Pesquisa os anúncios públicos das seis empresas ou adiciona vagas a partir dos teus alertas.'
+                  : 'Experimenta outro filtro ou outra lista.'}
+              </p>
+            </div>
+          ) : (
+            <>
+              <p>
+                {rows.length} {rows.length === 1 ? 'vaga' : 'vagas'} · {names[tab]}
+              </p>
+              {rows.slice(0, count).map((o) => {
+                const d = o.details,
+                  m = o.match;
+                return (
+                  <section className="card" key={link(o)}>
+                    <div className="top">
+                      <small>
+                        {o.source} #{o.id} · {o.published ? 'Publicada' : 'Adicionada'} a {date(o.published ?? o.added)}
+                      </small>
+                      <span className={'tag ' + m.status}>{statuses[m.status]}</span>
+                    </div>
+                    <h2>{d.role ? label(d.role) : 'Vaga #' + o.id}</h2>
+                    <p>
+                      {[
+                        d.seniority !== 'UNKNOWN' ? label(d.seniority) : '',
+                        d.district ? label(d.district) : '',
+                        d.model !== 'unknown' ? label(d.model) : '',
+                        d.workload !== 'unknown' ? label(d.workload) : '',
+                        ...d.skills.slice(0, 5),
+                      ]
+                        .filter(Boolean)
+                        .join(' · ') || 'Condições por confirmar'}
+                    </p>
+                    {m.score !== null && (
+                      <p>
+                        <b>{m.score}/100</b> de compatibilidade · {m.coverage}% de cobertura
+                      </p>
+                    )}
+                    {m.exclusions.length > 0 && <p className="bad">{m.exclusions.join(' · ')}</p>}
+                    <details>
+                      <summary>Ver avaliação e pontos a confirmar</summary>
+                      <p>
+                        Referência {o.id} · {m.coverage}% dos critérios avaliados
+                      </p>
+                      {m.reasons.map((r) => (
+                        <p key={r}>{r}</p>
+                      ))}
+                      {m.questions.map((q) => (
+                        <p key={q}>– {q}</p>
+                      ))}
+                    </details>
+                    <Cv item={o} />
+                    <div className="buttons">
+                      <a href={link(o)} target="_blank" rel="noreferrer">
+                        Ver anúncio <Arrow />
+                      </a>
+                      <button className="plain" onClick={() => show(o)}>
+                        Editar condições
+                      </button>
+                      <select
+                        aria-label="Estado da vaga"
+                        value={o.state}
+                        disabled={busy}
+                        onChange={(e) => change(o, e.target.value as State)}
+                      >
+                        <option value="new">Nova</option>
+                        <option value="saved">Guardada</option>
+                        <option value="applied">Candidatei-me</option>
+                        <option value="ignored">Ignorada</option>
+                      </select>
+                    </div>
+                  </section>
+                );
+              })}
+              {rows.length > count && <button onClick={() => limit(count + 12)}>Mostrar mais</button>}
+            </>
+          )}
+        </article>
+      </div>
+      <Health />
+      {panel && box && (
+        <Dialog
+          close={() => {
+            show(null);
+            warn('');
+          }}
+        >
+          <fieldset disabled={busy}>
+            {panel === 'profile' ? (
+              <Profile initial={box.preferences} save={(p) => act('/preferences', 'PUT', p)} />
+            ) : panel === 'links' ? (
+              <ImportLinks save={(refs) => act('/links', 'POST', refs)} />
+            ) : (
+              <Edit initial={panel.details} save={(details) => act('/item', 'PATCH', { ref: ref(panel), details })} />
+            )}
+          </fieldset>
+          {error && <p role="alert">{error}</p>}
+        </Dialog>
+      )}
+    </main>
+  );
+}
+function Health() {
   const [view, setView] = useState<HealthView | null>(null);
 
   useEffect(() => {
@@ -21,8 +411,7 @@ export function App() {
   }, []);
 
   return (
-    <main>
-      <h1>JobFinder</h1>
+    <footer>
       {view === null ? (
         <p>A verificar o estado…</p>
       ) : (
@@ -35,6 +424,6 @@ export function App() {
           ))}
         </dl>
       )}
-    </main>
+    </footer>
   );
 }

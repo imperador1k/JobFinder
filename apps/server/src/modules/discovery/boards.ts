@@ -1,0 +1,94 @@
+import { boards, emptyDetails, referenceSchema, type Details, type Reference } from '@jobfinder/shared';
+import { z } from 'zod';
+import { extractFacts } from '../facts/extract-facts.ts';
+import { locationOf } from '../sources/itjobs/normalize.ts';
+
+export type Lead = Reference & { details: Details; published: number | null };
+type Board = (typeof boards)[number];
+const posting = z.object({
+  id: z.string(),
+  name: z.string().max(500),
+  releasedDate: z.iso.datetime(),
+  typeOfEmployment: z.object({ label: z.string().nullish() }).nullish(),
+  location: z.object({
+    country: z.literal('pt'),
+    city: z.string().optional(),
+    region: z.string().optional(),
+    hybrid: z.boolean().optional(),
+    remote: z.boolean().optional(),
+  }),
+});
+const page = z.object({ content: z.array(z.unknown()).max(100) });
+
+function place(value = '') {
+  switch (value.trim().toLowerCase()) {
+    case 'lisbon':
+    case 'oeiras':
+    case 'porto salvo':
+      return 'LISBOA';
+    case 'cacia, aveiro':
+    case 'ovar':
+      return 'AVEIRO';
+    default:
+      return locationOf(value);
+  }
+}
+
+export function readBoard(source: Board, input: unknown): Lead[] {
+  const result: Lead[] = [];
+  const { content } = page.parse(input);
+  let valid = 0;
+  for (const entry of content) {
+    const row = posting.safeParse(entry);
+    if (!row.success) continue;
+    const { name, id, location, releasedDate } = row.data;
+    const ref = referenceSchema.safeParse({ source, id });
+    if (!ref.success) continue;
+    valid++;
+    // Devoteam prefixes titles with a division (e.g. "Distributed Cloud | ...").
+    const title = source === 'Devoteam' ? name.replace(/^[^|]+\|/, '').trim() : name;
+    const facts = extractFacts({ title, description: title });
+
+    if (!facts.roles.length && !facts.technologies.length) continue;
+    const district = place(location.region) ?? place(location.city) ?? null;
+    const specific = facts.roles.filter((r) => r !== 'SOFTWARE_DEVELOPMENT' && r !== 'TECHNICAL_SUPPORT');
+    const roles = specific.length ? specific : facts.roles;
+    // The provider uses the id "permanent" even where the label only says Full-time.
+    const employment = row.data.typeOfEmployment?.label;
+    const details: Details = {
+      ...emptyDetails,
+      district,
+      role: roles.length === 1 ? roles[0]! : null,
+      workload: employment === 'Full-time' ? 'full_time' : employment === 'Part-time' ? 'part_time' : 'unknown',
+      seniority: facts.seniority === 'UNKNOWN' && employment === 'Intern' ? 'INTERNSHIP' : facts.seniority,
+      skills: facts.technologies.map((v) => v.code),
+      model: location.hybrid ? 'hybrid' : location.remote ? 'remote' : 'unknown',
+    };
+    result.push({ ...ref.data, details, published: Date.parse(releasedDate) });
+  }
+  if (content.length && !valid) throw new Error('Unrecognised postings');
+  return result;
+}
+
+export async function fetchBoard(source: Board, signal: AbortSignal): Promise<Lead[]> {
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(15000)]);
+  const leads = new Map<string, Lead>();
+  const metadata = page.extend({ offset: z.int().nonnegative(), totalFound: z.int().nonnegative() });
+  let offset = 0;
+  // Bound requests even if the provider keeps growing its reported total.
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const response = await fetch(
+      'https://api.smartrecruiters.com/v1/companies/' + source + '/postings?country=pt&limit=100&offset=' + offset,
+      { redirect: 'error', signal: deadline },
+    );
+    if (!response.ok) throw new Error('Board unavailable');
+    const data = metadata.parse(await response.json());
+    if (data.offset !== offset || (!data.content.length && offset < data.totalFound))
+      throw new Error('Invalid page sequence');
+    for (const lead of readBoard(source, data)) leads.set(lead.id, lead);
+    // Advance by raw rows, including titles discarded by our filters.
+    offset += data.content.length;
+    if (offset >= data.totalFound) return [...leads.values()];
+  }
+  throw new Error('Board exceeded page limit');
+}

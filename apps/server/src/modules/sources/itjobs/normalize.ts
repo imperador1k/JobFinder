@@ -53,7 +53,14 @@ const wholeNumber = z.union([z.int(), z.string().trim().regex(/^\d{1,15}$/).tran
 const positive = wholeNumber.refine((value) => value > 0);
 const named = z.array(z.object({ id: positive, name: z.string() }));
 // Any other field of the item is never read.
-const item = z.looseObject({ id: positive.refine((id) => EXTERNAL_ID.test(String(id))), title: z.string() });
+const listingId = positive.transform(String).pipe(z.string().regex(EXTERNAL_ID));
+const item = z.looseObject({ id: listingId, title: z.string() });
+
+/** Pagination and storage must agree even when the API sends a zero-padded number. */
+export function readListingId(input: unknown): string | null {
+  if (typeof input !== 'object' || input === null || !('id' in input)) return null;
+  return listingId.safeParse(input.id).data ?? null;
+}
 
 export interface NormalizedItem {
   listing: Listing;
@@ -67,7 +74,7 @@ export type Extractor = typeof extractFacts;
 export function normalizeItem(input: unknown, extract: Extractor = extractFacts): NormalizedItem | null {
   const parsed = item.safeParse(input);
   if (!parsed.success) return null;
-  const { id, ...fields } = parsed.data;
+  const { id: externalId, ...fields } = parsed.data;
   const title = htmlToText(parsed.data.title);
   if (title === '') return null;
   const ignored: string[] = [];
@@ -105,7 +112,6 @@ export function normalizeItem(input: unknown, extract: Extractor = extractFacts)
     ignored.push('facts');
   }
 
-  const externalId = String(id);
   const listing: Listing = {
     source: 'itjobs',
     externalId,

@@ -1,3 +1,5 @@
+import { registerCv } from './cv.route.ts';
+import { registerDiscovery } from './discovery.route.ts';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyBaseLogger, type FastifyError, type FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -7,6 +9,7 @@ import { registerHealthRoute } from './health.route.ts';
 import { sendError } from './send-error.ts';
 
 export interface AppDependencies extends AccessRules {
+  dataDir: string;
   db: Database;
   version: string;
   now?: () => Date;
@@ -60,6 +63,8 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     return sendError(reply, 404, 'not_found', 'This address does not exist.');
   });
 
+  registerDiscovery(app, db, now);
+  registerCv(app, db, deps.dataDir);
   registerHealthRoute(app, { db, version, now });
   return app;
 }

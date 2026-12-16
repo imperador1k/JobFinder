@@ -1,3 +1,4 @@
+import { dailyDue, discover } from '../modules/discovery/store.ts';
 import { setTimeout as wait } from 'node:timers/promises';
 import type { Logger } from 'pino';
 import type { Database } from '../database/client.ts';
@@ -11,7 +12,6 @@ export interface WorkerDependencies {
   now?: () => Date;
 }
 
-/** Phase 0 only reports that the worker is alive. Later phases take tasks from the queue here. */
 export async function runWorker(deps: WorkerDependencies): Promise<void> {
   const { db, logger, signal, intervalMs = 30_000, now = () => new Date() } = deps;
   while (!signal.aborted) {
@@ -19,6 +19,12 @@ export async function runWorker(deps: WorkerDependencies): Promise<void> {
       recordHeartbeat(db, 'worker', now());
     } catch (error) {
       logger.error({ err: error }, 'Heartbeat failed');
+    }
+    try {
+      const at = now().getTime();
+      if (dailyDue(db, at)) await discover(db, at, signal, undefined, true);
+    } catch {
+      if (!signal.aborted) logger.warn("Discovery failed");
     }
     // Rejects only when the signal is aborted, which the loop condition handles.
     await wait(intervalMs, undefined, { signal }).catch(() => undefined);
