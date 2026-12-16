@@ -1,8 +1,18 @@
 # JobFinder
 
-A personal tool to find, filter and prepare job applications in Portugal. It never applies or writes to recruiters by itself.
+JobFinder is a local-first project for finding jobs in Portugal. The goal is to shortlist relevant roles and explain each match. The applicant reviews each listing and submits applications manually.
 
-**Current state: Phase 1, importing jobs.** A command imports listings from ITJobs.pt into the database. **Real imports are paused** until ITJobs clarifies what may be processed and stored; `npm run jobs:import` refuses to run. Filters, scores and a page to see the jobs do not exist yet.
+**This version covers ingestion.** It includes a Fastify API, a separate worker, SQLite storage and a React status page. Ranking and a job browser are still planned.
+
+**Live ITJobs imports are paused** pending clarification about data processing and storage. The [permission check](apps/server/src/modules/sources/itjobs/permission.ts) blocks `npm run jobs:import`. The tests use synthetic listings.
+
+## What happens to a listing?
+
+1. The [importer](apps/server/src/modules/ingestion/import-source.ts) processes a page at a time. It extracts structured facts in memory using a fixed vocabulary.
+2. The [storage layer](apps/server/src/modules/ingestion/save-listing.ts) uses source identifiers to recognise repeated listings. It keeps structured facts and canonical links, discarding the original title, company name and description.
+3. [Privacy tests](apps/server/src/modules/ingestion/privacy.test.ts) put fictional personal details into listings and check that they stay out of storage and logs.
+
+## Design notes
 
 - [Architecture and design](docs/superpowers/specs/2026-12-10-jobfinder-design.md)
 - [Phase 0 plan](docs/superpowers/plans/2026-12-10-phase-0-foundation.md)
