@@ -1,4 +1,13 @@
-import { detailsSchema, emptyDetails, preferencesSchema, referenceSchema, states } from '@jobfinder/shared';
+import { analyse } from '../modules/discovery/analyse.ts';
+import {
+  link,
+  canAnalyse,
+  detailsSchema,
+  emptyDetails,
+  preferencesSchema,
+  referenceSchema,
+  states,
+} from '@jobfinder/shared';
 import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -18,8 +27,55 @@ export function registerDiscovery(app: FastifyInstance, db: Database, now: () =>
     if (!report) return sendError(reply, 409, 'invalid_request', 'Pesquisa em curso.');
     return report;
   });
+  app.post(root + '/analyse', async (req, reply) => {
+    const ref = referenceSchema.safeParse(req.body);
+    if (!ref.success || !canAnalyse(ref.data.source))
+      return sendError(reply, 400, 'invalid_request', 'Fonte não suportada.');
+    const exists = db.orm
+      .select({ key: opportunities.key })
+      .from(opportunities)
+      .where(eq(opportunities.key, keyOf(ref.data)))
+      .get();
+    if (!exists) return sendError(reply, 404, 'not_found', 'Vaga desconhecida.');
+    try {
+      return await analyse(ref.data);
+    } catch {
+      return sendError(
+        reply,
+        502,
+        'internal_error',
+        'Descrição indisponível. Confirma os dados no anúncio original.',
+      );
+    }
+  });
   app.post(root + '/links', async (req, reply) => {
-    const input = z.array(referenceSchema).min(1).max(100).safeParse(req.body);
+    const manual = z
+      .strictObject({
+        source: z.string(),
+        id: z.string(),
+        applicationUrl: z.string().max(500).optional(),
+        jobicyUrl: z.string().max(300).optional(),
+      })
+      .transform((item, ctx) => {
+        const parsed = referenceSchema.safeParse({ source: item.source, id: item.id });
+        if (parsed.success) {
+          const ref = { ...parsed.data, applicationUrl: item.applicationUrl, jobicyUrl: item.jobicyUrl };
+          try {
+            if (
+              (ref.source === 'Jobicy' || !ref.jobicyUrl) &&
+              (!ref.applicationUrl || link(ref) === ref.applicationUrl)
+            ) {
+              link(ref);
+              return ref;
+            }
+          } catch {
+            /* Missing or untrusted Jobicy address */
+          }
+        }
+        ctx.addIssue({ code: 'custom', message: 'Invalid reference' });
+        return z.NEVER;
+      });
+    const input = z.array(manual).min(1).max(100).safeParse(req.body);
     if (!input.success) return sendError(reply, 400, 'invalid_request', 'Referências inválidas.');
     const leads = input.data.map((r) => ({ ...r, details: emptyDetails, published: null }));
     return { added: writeTransaction(db, () => insert(db, leads, now().getTime())) };

@@ -1,0 +1,120 @@
+import { emptyDetails, referenceSchema, validJobicyUrl, type greenhouse, type Details } from '@jobfinder/shared';
+import { z } from 'zod';
+import { extractFacts } from '../facts/extract-facts.ts';
+import type { Lead } from './boards.ts';
+
+export function titleFacts(title: string): Details | null {
+  const facts = extractFacts({ title, description: title });
+  if (!facts.roles.length && !facts.technologies.length) return null;
+  const specific = facts.roles.filter((r) => r !== 'SOFTWARE_DEVELOPMENT' && r !== 'TECHNICAL_SUPPORT');
+  const roles = specific.length ? specific : facts.roles;
+  return {
+    ...emptyDetails,
+    role: roles.length === 1 ? roles[0]! : null,
+    skills: facts.technologies.map((v) => v.code),
+    seniority: facts.seniority,
+  };
+}
+
+const timestamp = z.iso.datetime({ offset: true });
+const remote = z.object({
+  id: z.int().positive(),
+  url: z.string(),
+  jobTitle: z.string().min(1).max(500),
+  pubDate: timestamp,
+  jobLevelSlugs: z.array(z.string()).default([]),
+  jobTypeSlugs: z.array(z.string()).default([]),
+});
+export function jobicy(input: unknown): Lead[] {
+  const { jobs } = z
+    .object({
+      success: z.literal(true),
+      appliedFilters: z.object({ geo: z.literal('portugal') }),
+      jobs: z.array(z.unknown()).max(100),
+    })
+    .parse(input);
+  const leads: Lead[] = [];
+  let valid = 0;
+  for (const entry of jobs) {
+    const row = remote.safeParse(entry);
+    if (!row.success) continue;
+    const { id, url, jobTitle, pubDate, jobLevelSlugs: levels, jobTypeSlugs: types } = row.data;
+    if (!validJobicyUrl(String(id), url)) continue;
+    valid++;
+    const details = titleFacts(jobTitle);
+    if (!details) continue;
+    details.model = 'remote';
+    // The Portugal filter also returns regional and worldwide listings.
+    if (types.length === 1)
+      details.workload =
+        types[0] === 'full-time' ? 'full_time' : types[0] === 'part-time' ? 'part_time' : 'unknown';
+    if (details.seniority === 'UNKNOWN') {
+      if (types.includes('internship')) details.seniority = 'INTERNSHIP';
+      else if (levels.length === 1)
+        details.seniority =
+          levels[0] === 'senior'
+            ? 'SENIOR'
+            : levels[0] === 'entry-level'
+              ? 'ENTRY_LEVEL'
+              : levels[0] === 'junior'
+                ? 'JUNIOR'
+                : levels[0] === 'midweight'
+                  ? 'MID'
+                  : 'UNKNOWN';
+    }
+    leads.push({ source: 'Jobicy', id: String(id), jobicyUrl: url, details, published: Date.parse(pubDate) });
+  }
+  if (jobs.length && !valid) throw Error('Invalid remote feed');
+  return leads;
+}
+
+const posting = z.object({
+  id: z.int().positive(),
+  title: z.string().min(1).max(500),
+  location: z.object({ name: z.string() }),
+  first_published: timestamp.nullish(),
+  metadata: z.array(z.object({ name: z.string(), value: z.unknown() })).nullish(),
+});
+export function greenhouseJobs(source: (typeof greenhouse)[number], input: unknown): Lead[] {
+  const { jobs } = z.object({ jobs: z.array(z.unknown()).max(5000) }).parse(input);
+  const result: Lead[] = [];
+  let valid = 0;
+  for (const entry of jobs) {
+    const parsed = posting.safeParse(entry);
+    if (!parsed.success) continue;
+    valid++;
+    const { id, title, location, metadata, first_published } = parsed.data;
+    const extra = metadata?.find((m) => m.name === 'Job Posting Location')?.value;
+    const places = [location.name, ...(Array.isArray(extra) ? extra : [extra])].filter(
+      (s): s is string =>
+        typeof s === 'string' && /\b(portugal|lisboa|lisbon|porto|coimbra|braga|santarém|aveiro)\b/i.test(s),
+    );
+    if (!places.length) continue;
+    const details = titleFacts(title);
+    if (!details) continue;
+    const districts = new Set(
+      places.flatMap((s) =>
+        Array.from(s.matchAll(/\b(lisboa|lisbon|porto|coimbra|braga|santarém|aveiro)\b/gi), (m) =>
+          m[0]!.toUpperCase().replace('LISBON', 'LISBOA').replace('É', 'E'),
+        ),
+      ),
+    );
+    if (districts.size === 1) details.district = [...districts][0] as Details['district'];
+    const model = location.name.trim().toLowerCase();
+    details.model =
+      model === 'in-office'
+        ? 'on_site'
+        : model === 'hybrid'
+          ? 'hybrid'
+          : /\bremote\b/.test(model)
+            ? 'remote'
+            : 'unknown';
+    result.push({
+      ...referenceSchema.parse({ source, id: String(id) }),
+      details,
+      published: first_published ? Date.parse(first_published) : null,
+    });
+  }
+  if (jobs.length && !valid) throw Error('Invalid job board');
+  return result;
+}

@@ -1,5 +1,5 @@
 import { type SQL, sql } from 'drizzle-orm';
-import { type AnySQLiteColumn, check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { type AnySQLiteColumn, blob, check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import type { JobFacts } from '../modules/facts/facts.ts';
 import {
   COMPLETENESS, CONTRACTS, CURRENCIES, EMPLOYMENT_TYPES, type Location, SALARY_PERIODS, SALARY_TAXES, SOURCES,
@@ -133,6 +133,8 @@ export const opportunities = sqliteTable('opportunities', {
   state: text('state').notNull().default('new'),
   added: integer('added').notNull(),
   published: integer('published'),
+  jobicyUrl: text('jobicy_url'),
+  applicationUrl: text('application_url'),
 }, t => [
   check('opportunity_details', sql`json_valid(${t.details}) AND json_type(${t.details}) = 'object'`),
   check('opportunity_state', sql`${t.state} IN ('new','saved','applied','ignored')`),
@@ -143,4 +145,13 @@ export const discoverySettings = sqliteTable('discovery_settings', {
   preferences: text('preferences'),
   report: text('report'),
   leaseUntil: integer('lease_until').notNull().default(0),
+  jobicyChecked: integer('jobicy_checked'),
 }, t => [check('single_profile', sql`${t.id} = 1`)]);
+
+export const cvVersions = sqliteTable('cv_versions', {
+  id: integer('id').primaryKey({autoIncrement:true}),
+  opportunity: text('opportunity').notNull().references(()=>opportunities.key),
+  created: integer('created').notNull(),
+  photo: integer('photo',{mode:'boolean'}).notNull(),
+  pdf: blob('pdf',{mode:'buffer'}).notNull(),
+},t=>[index('cv_by_job').on(t.opportunity,t.id)]);

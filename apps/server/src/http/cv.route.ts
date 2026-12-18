@@ -1,3 +1,4 @@
+import { archive, archived } from '../modules/cv/archive.ts';
 import { join } from 'node:path';
 import { referenceSchema } from '@jobfinder/shared';
 import type { FastifyInstance } from 'fastify';
@@ -11,6 +12,20 @@ const input = z.strictObject({ ref: referenceSchema, photo: z.boolean(), groq: z
 
 export function registerCv(app: FastifyInstance, db: Database, dataDir: string) {
   let rendering = false;
+  app.post('/api/v1/cv/download', async (req, reply) => {
+    const parsed = z.strictObject({ ref: referenceSchema, id: z.int().positive() }).safeParse(req.body);
+    if (!parsed.success) return sendError(reply, 400, 'invalid_request', 'Referência inválida.');
+    const { ref, id } = parsed.data;
+    const saved = archived(db, ref, id);
+    if (!saved) return sendError(reply, 404, 'not_found', 'CV não encontrado para esta vaga.');
+    return reply
+      .type('application/pdf')
+      .header(
+        'Content-Disposition',
+        `attachment; filename="CV-${ref.source}-${ref.id}-v${id}${saved.photo ? '-photo' : ''}.pdf"`,
+      )
+      .send(saved.pdf);
+  });
   app.post('/api/v1/cv', async (req, reply) => {
     const parsed = input.safeParse(req.body);
     if (!parsed.success) return sendError(reply, 400, 'invalid_request', 'Referência inválida.');
@@ -26,7 +41,9 @@ export function registerCv(app: FastifyInstance, db: Database, dataDir: string) 
             reply.header('X-CV-Selection', used ? 'groq' : 'local');
           })
         : await renderPdf(folder, item, photo);
+      const version = archive(db, ref, photo, pdf);
       return reply
+        .header('X-CV-Version', JSON.stringify(version))
         .type('application/pdf')
         .header(
           'Content-Disposition',
@@ -41,7 +58,7 @@ export function registerCv(app: FastifyInstance, db: Database, dataDir: string) 
         reply,
         500,
         'internal_error',
-        'Verifica o perfil local, a fotografia e a instalação do Chromium.',
+        'Preenche «O meu CV» e verifica a fotografia e a instalação do Chromium.',
       );
     } finally {
       rendering = false;

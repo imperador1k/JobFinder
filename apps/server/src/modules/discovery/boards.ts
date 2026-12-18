@@ -1,9 +1,15 @@
-import { boards, emptyDetails, referenceSchema, type Details, type Reference } from '@jobfinder/shared';
+import { greenhouseJobs, jobicy, titleFacts } from './feeds.ts';
+import { boards, smartBoards, referenceSchema, type Details, type Reference } from '@jobfinder/shared';
 import { z } from 'zod';
-import { extractFacts } from '../facts/extract-facts.ts';
+
 import { locationOf } from '../sources/itjobs/normalize.ts';
 
-export type Lead = Reference & { details: Details; published: number | null };
+export type Lead = Reference & {
+  applicationUrl?: string;
+  jobicyUrl?: string;
+  details: Details;
+  published: number | null;
+};
 type Board = (typeof boards)[number];
 const posting = z.object({
   id: z.string(),
@@ -34,7 +40,7 @@ function place(value = '') {
   }
 }
 
-export function readBoard(source: Board, input: unknown): Lead[] {
+export function readBoard(source: (typeof smartBoards)[number], input: unknown): Lead[] {
   const result: Lead[] = [];
   const { content } = page.parse(input);
   let valid = 0;
@@ -47,21 +53,18 @@ export function readBoard(source: Board, input: unknown): Lead[] {
     valid++;
     // Devoteam prefixes titles with a division (e.g. "Distributed Cloud | ...").
     const title = source === 'Devoteam' ? name.replace(/^[^|]+\|/, '').trim() : name;
-    const facts = extractFacts({ title, description: title });
-
-    if (!facts.roles.length && !facts.technologies.length) continue;
+    const facts = titleFacts(title);
+    if (!facts) continue;
     const district = place(location.region) ?? place(location.city) ?? null;
-    const specific = facts.roles.filter((r) => r !== 'SOFTWARE_DEVELOPMENT' && r !== 'TECHNICAL_SUPPORT');
-    const roles = specific.length ? specific : facts.roles;
     // The provider uses the id "permanent" even where the label only says Full-time.
     const employment = row.data.typeOfEmployment?.label;
     const details: Details = {
-      ...emptyDetails,
+      ...facts,
       district,
-      role: roles.length === 1 ? roles[0]! : null,
+
       workload: employment === 'Full-time' ? 'full_time' : employment === 'Part-time' ? 'part_time' : 'unknown',
       seniority: facts.seniority === 'UNKNOWN' && employment === 'Intern' ? 'INTERNSHIP' : facts.seniority,
-      skills: facts.technologies.map((v) => v.code),
+
       model: location.hybrid ? 'hybrid' : location.remote ? 'remote' : 'unknown',
     };
     result.push({ ...ref.data, details, published: Date.parse(releasedDate) });
@@ -72,6 +75,13 @@ export function readBoard(source: Board, input: unknown): Lead[] {
 
 export async function fetchBoard(source: Board, signal: AbortSignal): Promise<Lead[]> {
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(15000)]);
+  if (source === 'Jobicy')
+    return jobicy(await getJson('https://jobicy.com/api/jobs?count=100&geo=portugal', deadline));
+  if (source === 'Cloudflare' || source === 'Feedzai' || source === 'Datadog' || source === 'PagerDuty')
+    return greenhouseJobs(
+      source,
+      await getJson('https://boards-api.greenhouse.io/v1/boards/' + source.toLowerCase() + '/jobs', deadline),
+    );
   const leads = new Map<string, Lead>();
   const metadata = page.extend({ offset: z.int().nonnegative(), totalFound: z.int().nonnegative() });
   let offset = 0;
@@ -91,4 +101,10 @@ export async function fetchBoard(source: Board, signal: AbortSignal): Promise<Le
     if (offset >= data.totalFound) return [...leads.values()];
   }
   throw new Error('Board exceeded page limit');
+}
+
+async function getJson(url: string, signal: AbortSignal) {
+  const res = await fetch(url, { signal, redirect: 'error' });
+  if (!res.ok) throw new Error('Feed unavailable');
+  return res.json();
 }

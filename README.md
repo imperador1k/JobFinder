@@ -10,7 +10,7 @@ JobFinder is a personal job search tool for Portugal. It checks public listings,
 
 **TypeScript · Node.js 24 · Fastify · React · SQLite · Drizzle ORM · Playwright**
 
-- **Discovery** — Check six employers on SmartRecruiters or extract supported links from saved email alerts in the browser. The original email stays on the device.
+- **Discovery** — Search across SmartRecruiters, Greenhouse and [Jobicy](https://jobicy.com) by role or extract supported links from saved email alerts in the browser. The original email stays on the device.
 - **Matching** — Review evidence and unanswered questions separately. Missing pay or work hours cannot earn points. [Scoring rules](#reading-a-match)
 - **CVs** — Generate an A4 PDF from approved profile entries, with an optional photo. The renderer runs offline. [Setup](#local-cv-generator)
 - **Reliability** — The worker runs independently from the API. A database lease prevents overlapping searches, and repeated imports preserve manual edits.
@@ -41,12 +41,13 @@ The API and the worker are separate processes. If the worker stops, the API keep
 
 ## Setup
 
-Requires Node 24; `.node-version` has the exact version used for testing.
+With Node.js 24 and npm, run the following command at the repository root.
 
 ```sh
-npm ci
-npm run dev
+npm start
 ```
+
+On first launch, the local starter installs locked dependencies with npm ci, checks Chromium for PDF generation, applies database migrations and launches the API, worker and local web interface. It repeats dependency installation after a lockfile or runtime change. Set CHROMIUM_PATH to use an existing browser. Internet access is needed for installation and live searches. Keep this local development setup on loopback.
 
 Then open http://127.0.0.1:5173. Opening port 4310 directly answers 401, because requests need an identity that the proxy adds.
 
@@ -55,16 +56,40 @@ On Windows, Controlled Folder Access can stop Node from writing inside `Document
 ## Finding jobs
 
 1. Open **Preferências** to choose roles, skills, districts, work models, years of professional experience, class times and travel time. A zero commute leaves non-remote travel unconfirmed. Personal projects count as skills only.
-2. **Pesquisar vagas** requests Portugal postings from the public SmartRecruiters API for BoschGroup, Devoteam, NatixisInPortugal, AlterSolutions, Devexperts and Eurofins (up to ten pages of 100 per employer, with a 15-second deadline per employer). A title must match a role or technology. These are leads, and some may have closed. The app does not fetch full descriptions. If a board fails, the other results remain available. Use the same button to retry. On corporate networks with HTTPS_PROXY, Node 24 may require NODE_USE_ENV_PROXY=1.
-3. **+ Adicionar** accepts up to 100 direct job links from LinkedIn, Net-Empregos, Indeed and those six boards, including links inside one .eml alert (2 MB maximum). The browser parses the email locally without rendering HTML. Tracking redirects are intentionally skipped. Only supported source codes and IDs are submitted. Check that the generated link opens the original listing, especially when a site requires a slug.
+2. **Pesquisar vagas** checks the public feeds below. The worker uses the same sources. New results initially show your preferred roles across all employers. Pick a specific function to update the three portal shortcuts, or choose **Todas as funções** to see other roles. **Função por confirmar** includes ambiguous titles. The text filter accepts several terms in any order, such as `junior linux`. Preferences and searches stay local until you click a portal link, which passes search terms to that portal.
+3. **+ Adicionar** recognises up to 100 direct job links from LinkedIn, Net-Empregos, Indeed, Jobicy and supported Greenhouse and SmartRecruiters employers. The browser can extract links from one .eml alert (2 MB maximum). Review the recognised links before saving. Tracking parameters and redirects are discarded. Supported job URLs can include an identifying slug. Unknown sources are skipped.
 4. Use **Editar condições** to confirm the role, qualifications, pay, schedule and other details. Confirm minimum pay manually using the applicable hours, region, pay period and gross base. The app does not determine legal minimums. A reference is unique per source and ID. Reimporting preserves edits and decisions. Reposts and cross-site duplicates are possible. Changing the tracking state never submits an application.
 5. The optional daily search runs inside the existing worker on the first heartbeat at or after 07:00 Europe/Lisbon. It is off by default. A manual search that day also counts. The worker must be running. No background service is installed. There is one attempt per day including partial failures. A 60-second lease prevents concurrent refreshes. The interface refreshes every 30 seconds.
 
-### Reading a match
+### Automatic sources
+
+- SmartRecruiters covers BoschGroup, Devoteam, NatixisInPortugal, AlterSolutions, Devexperts and Eurofins. It checks up to ten pages of 100 Portugal postings per employer.
+- Greenhouse covers Cloudflare, Datadog, Feedzai and PagerDuty. It looks for Portugal or recognised cities in the location and posting metadata. Roles listed only as EMEA can be missed.
+- [Jobicy](https://jobicy.com) supplies up to 100 recent remote jobs across employers using its Portugal filter. Successful checks are spaced at least an hour apart. A regional listing does not establish eligibility to work from Portugal. The original, validated Jobicy URL (including its slug) is retained for attribution and applications.
+
+Automatic discovery uses titles for role and technology matching. In **Editar condições**, **Analisar descrição** fetches a single existing SmartRecruiters or Greenhouse posting from its public API. Only controlled terms and numeric experience ranges return to the browser. Confirm suggestions before saving. No Groq request is involved. Source descriptions, company names from the aggregator and raw responses are discarded. Unknown conditions require manual review. A failed board does not block the others. Open the source listing to confirm it is still active. On networks with HTTPS_PROXY, Node 24 may require NODE_USE_ENV_PROXY=1.
+
+## Returning to an application
+
+[View a fictional vacancy with two saved CV versions](docs/images/history.png)
+
+Use **Guardadas** to set opportunities aside. Every imported vacancy keeps its application link across searches, edits and restarts, including when a board stops returning it. The employer can still close the listing. **Abrir candidatura** opens the site and **Copiar link** copies the address. Both leave the application status unchanged.
+
+After a successful PDF generation the exact file is archived under that vacancy. Open the CV history to retrieve a previous version without calling Groq or rendering the file again. **Com CV guardado** filters the current tab to jobs with archived PDFs. Only mark **Candidatei-me** after submitting the application yourself.
+
+## Hosting
+
+Use a persistent Linux host for the local SQLite file, private CV directory, browser and worker. Keep the API on loopback behind the identity-checking Tailscale Serve setup. Do not expose the development proxy. A static frontend on Vercel alone cannot provide these services. Vercel Functions [only offer temporary writable storage](https://vercel.com/docs/functions/runtimes#file-system-support).
+
+## Reading a match
 
 The backend weighs role and skills (30), seniority, final-year eligibility and professional experience (20), hours and travel (20), location and working model (15), and contract and pay (15). Coverage is the sum of weights assessed. A score uses only that coverage, requires a known role and at least 60 points of coverage, and is hidden on exclusions. A score is not a probability. Unanswered questions prevent recommendations. The starting thresholds are 85 for recommended and 65 for good. Excluded entries are accessible in the evaluation filter.
 
 January and February are treated as an exam period when selected for the opportunity. Check the actual exam dates. A theoretical class overlap requires review. Travel after work that conflicts with practical classes needs negotiation. On-call and shifts are exclusions only when explicitly marked as regular mandatory on-call or mandatory rotating shifts. Inferred labels are editable and can be wrong.
+
+## Backups
+
+The database and its backups contain personal CVs, including any photos embedded in those PDFs. Keep them private. Run `npm run db:backup` to create a timestamped snapshot under the configured data directory in `backups/`. It uses SQLite online backup and checks integrity and foreign keys before naming the file `jobfinder.db`. Ignore incomplete snapshots. Keep a second private copy on a different device. Test recovery using a fresh DATA_DIR with only the restored database before starting the app. Profile files, photos and keys are separate. No scheduled backup is installed.
 
 ## Commands
 
@@ -103,18 +128,18 @@ Development needs none, apart from the key above. [.env.example](.env.example) e
 
 ## Local CV generator
 
-For a fresh install, copy `templates/profile.example.json` to `data/cv/profile.json` and replace every example with verified details before using it. Never overwrite an existing profile.
+Open **O meu CV**, fill in the missing contact fields and review all starter content before saving. You can also edit `data/cv/profile.json` directly. The starter profile includes example projects and skills and must be checked before use.
 
 Choose **Gerar CV em PDF** on a vacancy and select **Descarregar CV**. The download uses your local profile and runs on demand. Set CHROMIUM_PATH before starting the API if using a system browser. The API generates one document at a time in memory and never submits it.
 
-Use Node 24 and run `npm ci`. Set `CHROMIUM_PATH` to an installed Chromium executable or install the matching browser with `npx playwright-core install chromium`. After migration and import, run `npm run cv -- LinkedIn:12345` with the actual source and ID from a card. Append `--photo` to use a JPEG. This explicit command creates a draft even for an incomplete opportunity. Nothing is submitted.
+Set `CHROMIUM_PATH` to an installed Chromium executable or install the matching browser with `npx playwright-core install chromium`. After migration and import, run `npm run cv -- LinkedIn:12345` with the actual source and ID from a card. Append `--photo` to use a JPEG. This explicit command creates a draft even for an incomplete opportunity. Nothing is submitted.
 
-Under the configured data directory (default `data/`), keep `cv/profile.json` and optionally `cv/photo.jpg` private. See `apps/server/src/modules/cv/template.ts` for the strict profile schema and its test for a fictional example. Each headline, skill group and project has tags from the role and technology lists. Include at least one generic headline. An optional headline target such as `LinkedIn:12345` restricts company-specific wording to that exact vacancy.
+Under the configured data directory (default `data/`), keep `cv/profile.json` and optionally `cv/photo.jpg` private. See `packages/shared/src/profile.ts` for the strict profile schema and its test for a fictional example. Each headline, skill group and project has tags from the role and technology lists. Include at least one generic headline. An optional headline target such as `LinkedIn:12345` restricts company-specific wording to that exact vacancy.
 
-The generator ranks existing entries by role and skills, selects up to four projects and uses only approved profile wording. Unknown skills are never added. The browser has scripts and network disabled. A draft exceeding one page is rejected. Review the output in the same private directory. Regenerating replaces the same draft, so keep a separate copy of the version submitted. By default no AI provider is called.
+The generator ranks existing entries by role and skills, selects up to four projects and uses only approved profile wording. Unknown skills are never added. The browser has scripts and network disabled. A draft exceeding one page is rejected. The CLI also writes a separate versioned file in the private CV directory. By default no AI provider is called.
 
 ### Optional Groq project selection
 
-The web form offers **Usar a Groq para selecionar projetos**, off by default. Create a private file `data/cv/.env.groq` beside `profile.json` with one line `GROQ_API_KEY=your_key_here`. Keep it out of Git and restrict it to your user. The server also accepts GROQ_API_KEY in its environment. Never set a VITE_ key.
+The web form offers **Usar a Groq para selecionar projetos**, off by default. Run `npm run groq:setup` in a private local terminal. Paste the key only at the hidden prompt. This creates a plaintext `data/cv/.env.groq` next to the profile, with mode 0600 on POSIX. It refuses to overwrite an existing file. Run `npm run groq:check` for one model request using synthetic codes. Keep it out of Git and restrict it to your user. The server also accepts GROQ_API_KEY in its environment. Never set a VITE_ key.
 
-With a known role or skill and at least two projects, each opted-in download can make one request to Groq with the role, skill codes and lists of project tags. These tags reveal technical interests. No free text, photo, employer, IDs or contact details go into the prompt. The model can only select and order existing projects. The server rejects invented text, duplicates and invalid indices. Missing configuration, an eight-second timeout, rate limits or invalid answers trigger local selection. The download message reports which method ran. Job scores, the worker and the CLI stay local.
+With a known role or skill and at least two projects, each opted-in download can make one request to Groq with the role, skill codes and lists of project tags. These tags reveal technical interests. No free text, photo, employer, IDs or contact details go into the prompt. The model can only select and order existing projects. The server rejects invented text, duplicates and invalid indices. Missing configuration, an eight-second timeout, rate limits or invalid answers trigger local selection. The download message reports which method ran. Job scores, the worker and CLI CV selection stay local.

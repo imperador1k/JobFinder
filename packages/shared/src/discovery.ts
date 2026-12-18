@@ -1,7 +1,17 @@
 import { z } from 'zod';
-import { LOCATIONS, ROLES, TECHNOLOGIES, SENIORITIES, WORK_MODELS, CONTRACTS } from './taxonomy.ts';
+import {
+  REQUIREMENTS,
+  WORK_REQUIREMENTS,
+  WORK_MODELS_IN_TEXT,
+  LOCATIONS,
+  ROLES,
+  TECHNOLOGIES,
+  SENIORITIES,
+  WORK_MODELS,
+  CONTRACTS,
+} from './taxonomy.ts';
 
-export const boards = [
+export const smartBoards = [
   'BoschGroup',
   'Devoteam',
   'NatixisInPortugal',
@@ -9,6 +19,8 @@ export const boards = [
   'Devexperts',
   'Eurofins',
 ] as const;
+export const greenhouse = ['Cloudflare', 'Feedzai', 'Datadog', 'PagerDuty'] as const;
+export const boards = [...smartBoards, ...greenhouse, 'Jobicy'] as const;
 export const sources = ['LinkedIn', 'Net-Empregos', 'Indeed', ...boards] as const;
 export const states = ['new', 'saved', 'applied', 'ignored'] as const;
 export type State = (typeof states)[number];
@@ -64,8 +76,39 @@ export const referenceSchema = z
   })
   .refine((r) => (r.source === 'Indeed' ? r.id.length === 16 : /^[1-9]\d{0,17}$/.test(r.id)));
 export type Reference = z.infer<typeof referenceSchema>;
-export function link({ source, id }: Reference) {
+export function validJobicyUrl(id: string, url: unknown): url is string {
+  return (
+    typeof url === 'string' &&
+    url.length <= 300 &&
+    /^https:\/\/jobicy\.com\/jobs\/[1-9]\d{0,17}-[a-z0-9-]+$/.test(url) &&
+    url.startsWith('https://jobicy.com/jobs/' + id + '-')
+  );
+}
+export type VacancyLink = Reference & { jobicyUrl?: string; applicationUrl?: string };
+export function link(ref: VacancyLink) {
+  const base = canonical(ref);
+  const url = ref.applicationUrl;
+  if (!url || url === base) return base;
+  if (url.length <= 500 && url.startsWith(base)) {
+    const tail = url.slice(base.length);
+    if (ref.source === 'Net-Empregos' && /^[a-z0-9-]+\/?$/i.test(tail)) return url;
+    if (smartBoards.some((s) => s === ref.source) && /^-[a-z0-9-]+\/?$/i.test(tail)) return url;
+  }
+  return base;
+}
+function canonical({ source, id, jobicyUrl }: VacancyLink) {
   switch (source) {
+    case 'Jobicy':
+      if (!validJobicyUrl(id, jobicyUrl)) throw new Error('Invalid Jobicy reference');
+      return jobicyUrl;
+    case 'Cloudflare':
+      return 'https://boards.greenhouse.io/cloudflare/jobs/' + id + '?gh_jid=' + id;
+    case 'Feedzai':
+      return 'https://careers.feedzai.com/job_description?gh_jid=' + id;
+    case 'Datadog':
+      return 'https://careers.datadoghq.com/detail/' + id + '/?gh_jid=' + id;
+    case 'PagerDuty':
+      return 'https://job-boards.greenhouse.io/pagerduty/jobs/' + id;
     case 'LinkedIn':
       return 'https://www.linkedin.com/jobs/view/' + id + '/';
     case 'Net-Empregos':
@@ -123,7 +166,11 @@ export type Match = {
   questions: string[];
   exclusions: string[];
 };
+export type CvVersion = { id: number; created: number; photo: boolean };
 export type Opportunity = Reference & {
+  applicationUrl?: string;
+  versions?: CvVersion[];
+  jobicyUrl?: string;
   details: Details;
   state: State;
   match: Match;
@@ -132,3 +179,14 @@ export type Opportunity = Reference & {
 };
 export type Report = { added: number; failed: string[]; at: number };
 export type Inbox = { preferences: Preferences; items: Opportunity[]; report: Report | null };
+
+export function canAnalyse(source: Reference['source']) {
+  return [...smartBoards, ...greenhouse].some((board) => board === source);
+}
+export const hintsSchema = z.strictObject({
+  skills: z.array(z.strictObject({ code: z.enum(TECHNOLOGIES), requirement: z.enum(REQUIREMENTS) })),
+  experience: z.strictObject({ min: z.int().min(0).max(30), max: z.int().min(0).max(30).nullable() }).nullable(),
+  conditions: z.array(z.enum(WORK_REQUIREMENTS)),
+  models: z.array(z.enum(WORK_MODELS_IN_TEXT)),
+});
+export type Hints = z.infer<typeof hintsSchema>;

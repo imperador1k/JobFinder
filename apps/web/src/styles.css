@@ -415,3 +415,31 @@ a svg {
 .top small {
   overflow-wrap: anywhere;
 }
+.roleFilter {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.roleFilter label {
+  margin: 0;
+  font-weight: 650;
+}
+.roleFilter select {
+  flex: 1;
+  min-width: 0;
+}
+.hints {
+  background: #edf5f1;
+  padding: 16px;
+  margin: 14px 0;
+  border-radius: 12px;
+}
+.hints .check { margin: 7px 0; }
+.archive {display:grid; gap:6px; margin:14px 0}
+.archive button {text-align:left}
+@media (max-width: 520px) {
+  header .buttons {gap:4px}
+  header .buttons button {padding:8px 6px;font-size:13px}
+  header strong {font-size:19px}
+}

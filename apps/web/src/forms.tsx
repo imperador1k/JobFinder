@@ -1,5 +1,8 @@
 import { useState } from 'react';
 import {
+  canAnalyse,
+  hintsSchema,
+  type Hints,
   CONTRACTS,
   LOCATIONS,
   ROLES,
@@ -19,6 +22,15 @@ import {
 import { alertLinks, references } from './links.ts';
 
 const labels: Record<string, string> = {
+  NIGHT_WORK: 'Trabalho noturno',
+  ON_CALL: 'Prevenção',
+  SHIFT_WORK: 'Turnos',
+  WEEKEND_WORK: 'Fim de semana',
+  DRIVING_LICENCE: 'Carta de condução',
+  OWN_VEHICLE: 'Veículo próprio',
+  RELOCATION: 'Mudança de residência',
+  TRAVEL: 'Viagens',
+  WORK_PERMIT: 'Autorização de trabalho',
   remote: 'Remoto',
   hybrid: 'Híbrido',
   on_site: 'Presencial',
@@ -107,7 +119,8 @@ export function Profile({ initial, save }: { initial: Preferences; save: (v: Pre
     >
       <h2>Preferências de procura</h2>
       <p>
-        As competências incluem projetos e homelab. Conta apenas experiência profissional relevante no campo dos anos.
+        As competências incluem projetos e homelab. Conta apenas experiência profissional relevante no campo dos
+        anos.
       </p>
       <div className="fields">
         <label>
@@ -152,8 +165,15 @@ export function Profile({ initial, save }: { initial: Preferences; save: (v: Pre
           />
         </label>
       </div>
-      <p>0 min deixa a viagem por confirmar. Aulas até às 21h. Em janeiro e fevereiro, verifica os dias de exame.</p>
-      <Multiple name="Áreas de interesse" options={ROLES} value={p.roles} change={(roles) => set({ ...p, roles })} />
+      <p>
+        0 min deixa a viagem por confirmar. Aulas até às 21h. Em janeiro e fevereiro, verifica os dias de exame.
+      </p>
+      <Multiple
+        name="Áreas de interesse"
+        options={ROLES}
+        value={p.roles}
+        change={(roles) => set({ ...p, roles })}
+      />
       <Multiple
         name="Competências"
         options={TECHNOLOGIES}
@@ -185,8 +205,37 @@ export function Profile({ initial, save }: { initial: Preferences; save: (v: Pre
   );
 }
 
-export function Edit({ initial, save }: { initial: Details; save: (v: Details) => void }) {
+export function Edit({
+  initial,
+  reference,
+  save,
+}: {
+  initial: Details;
+  reference: Reference;
+  save: (v: Details) => void;
+}) {
   const [d, set] = useState(initial);
+  const [hints, suggest] = useState<Hints>();
+  const [pending, wait] = useState(false);
+  const [issue, warn] = useState('');
+  async function analyse() {
+    wait(true);
+    warn('');
+    try {
+      const response = await fetch('/api/v1/discovery/analyse', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(reference),
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!response.ok) throw Error();
+      suggest(hintsSchema.parse(await response.json()));
+    } catch {
+      warn('Descrição indisponível. Consulta o anúncio original.');
+    } finally {
+      wait(false);
+    }
+  }
   function field(key: keyof Details, title: string, options: readonly string[], nullable = false) {
     return (
       <label>
@@ -210,6 +259,51 @@ export function Edit({ initial, save }: { initial: Details; save: (v: Details) =
       }}
     >
       <h2>Condições da vaga</h2>
+      {canAnalyse(reference.source) && !hints && (
+        <button type="button" className="plain" disabled={pending} onClick={analyse}>
+          {pending ? 'A ler o anúncio…' : 'Analisar descrição'}
+        </button>
+      )}
+      {issue && <p role="alert">{issue}</p>}
+      {hints && (
+        <section className="hints">
+          <b>Sugestões do anúncio</b>
+          <p>Seleciona apenas as competências que confirmaste. Uma menção pode ser opcional.</p>
+          {hints.skills.map(({ code, requirement }) => (
+            <label className="check" key={code}>
+              <input
+                type="checkbox"
+                checked={d.skills.includes(code)}
+                onChange={(e) =>
+                  set({
+                    ...d,
+                    skills: e.target.checked ? [...d.skills, code] : d.skills.filter((s) => s !== code),
+                  })
+                }
+              />
+              {code} ·{' '}
+              {requirement === 'REQUIRED'
+                ? 'possível requisito'
+                : requirement === 'PREFERRED'
+                  ? 'valorizada'
+                  : 'mencionada'}
+            </label>
+          ))}
+          {hints.experience && (
+            <p>
+              Experiência mencionada · {hints.experience.min}
+              {hints.experience.max === null ? '' : '–' + hints.experience.max} ano(s). Confirma se é obrigatória.
+            </p>
+          )}
+          {!!hints.models.length && (
+            <p>Regime mencionado · {hints.models.map((m) => label(m.toLowerCase())).join(', ')}</p>
+          )}
+          {!!hints.conditions.length && <p>A verificar · {hints.conditions.map(label).join(', ')}</p>}
+          {!hints.experience && !hints.models.length && !hints.skills.length && !hints.conditions.length && (
+            <p>Não foram encontrados requisitos reconhecíveis.</p>
+          )}
+        </section>
+      )}
       <p>Confirma no anúncio os dados sugeridos. Mantém em aberto tudo o que não estiver explícito.</p>
       <div className="fields">
         {field('role', 'Função', ROLES, true)}
@@ -264,8 +358,8 @@ export function ImportLinks({ save }: { save: (v: Reference[]) => void }) {
     >
       <h2>Adicionar vagas</h2>
       <p>
-        Cola ligações diretas do LinkedIn, Net-Empregos, Indeed ou das seis empresas da pesquisa. Também podes abrir um
-        alerta de emprego em formato .eml.
+        Cola ligações diretas do LinkedIn, Net-Empregos, Indeed, Jobicy ou das empresas suportadas da Greenhouse e
+        SmartRecruiters. Também podes abrir um alerta de emprego em formato .eml.
       </p>
       <label>
         Ligações
@@ -296,9 +390,24 @@ export function ImportLinks({ save }: { save: (v: Reference[]) => void }) {
         />
       </label>
       <p>
-        O email fica no navegador. Apenas a fonte e o identificador seguem para o servidor. Links de redirecionamento
-        podem não ser reconhecidos.
+        O email fica no navegador. Guardamos a referência e o link limpo de cada anúncio reconhecido. Links de
+        redirecionamento podem não ser reconhecidos.
       </p>
+      {text.trim() && (
+        <details>
+          <summary>Links reconhecidos ({refs.length})</summary>
+          {refs.map((r) => (
+            <p key={link(r)}>
+              <a href={link(r)} target="_blank" rel="noreferrer">
+                {r.source} #{r.id}
+              </a>
+            </p>
+          ))}
+        </details>
+      )}
+      {text.trim() && !refs.length && (
+        <p role="alert">Nenhum link suportado. Abre o anúncio e copia o endereço direto.</p>
+      )}
       {error && <p role="alert">{error}</p>}
       <button disabled={!refs.length || refs.length > 100}>Adicionar vagas ({refs.length}/100)</button>
     </form>

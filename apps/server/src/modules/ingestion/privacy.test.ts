@@ -255,7 +255,7 @@ describe('the database holds only allowed values', () => {
     ]);
     const tables = db.sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").pluck().all();
     expect(tables).toEqual([
-      '__drizzle_migrations', 'discovery_settings', 'job_listings', 'jobs', 'opportunities', 'process_heartbeats', 'source_syncs',
+      '__drizzle_migrations', 'cv_versions', 'discovery_settings', 'job_listings', 'jobs', 'opportunities', 'process_heartbeats', 'source_syncs',
     ]);
   });
 

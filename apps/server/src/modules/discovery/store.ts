@@ -1,5 +1,8 @@
 import {
   boards,
+  link,
+  type CvVersion,
+  validJobicyUrl,
   defaults,
   detailsSchema,
   preferencesSchema,
@@ -10,22 +13,37 @@ import {
   type Reference,
   type Report,
 } from '@jobfinder/shared';
-import { eq } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { writeTransaction, type Database } from '../../database/client.ts';
-import { discoverySettings as settings, opportunities } from '../../database/schema.ts';
+import { discoverySettings as settings, cvVersions, opportunities } from '../../database/schema.ts';
 import { evaluate } from './match.ts';
 import { fetchBoard, type Lead } from './boards.ts';
 
 export const keyOf = ({ source, id }: Reference) => source + ':' + id;
 const config = (db: Database) => db.orm.select().from(settings).get();
-const reportSchema = z.strictObject({ added: z.int().nonnegative(), failed: z.array(z.enum(boards)), at: z.int() });
+const reportSchema = z.strictObject({
+  added: z.int().nonnegative(),
+  failed: z.array(z.enum(boards)),
+  at: z.int(),
+});
 function preferences(json?: string | null): Preferences {
   return json ? preferencesSchema.parse(JSON.parse(json)) : defaults;
 }
 export function inbox(db: Database): Inbox {
   const cfg = config(db);
   const p = preferences(cfg?.preferences);
+  const history = new Map<string, CvVersion[]>();
+  const { id: versionId, created, photo, opportunity } = cvVersions;
+  for (const { key, ...metadata } of db.orm
+    .select({ key: opportunity, id: versionId, created, photo })
+    .from(cvVersions)
+    .orderBy(desc(versionId))
+    .all()) {
+    const versions = history.get(key) ?? [];
+    versions.push(metadata);
+    history.set(key, versions);
+  }
   const items = db.orm
     .select()
     .from(opportunities)
@@ -33,8 +51,14 @@ export function inbox(db: Database): Inbox {
     .map((row) => {
       const [source, id] = row.key.split(':');
       const details = detailsSchema.parse(JSON.parse(row.details));
-      return {
+      const ref = {
         ...referenceSchema.parse({ source, id }),
+        ...(source === 'Jobicy' && validJobicyUrl(id!, row.jobicyUrl) ? { jobicyUrl: row.jobicyUrl } : {}),
+      };
+      return {
+        ...ref,
+        applicationUrl: link({ ...ref, applicationUrl: row.applicationUrl ?? undefined }),
+        versions: history.get(row.key) ?? [],
         details,
         state: z.enum(states).parse(row.state),
         added: row.added,
@@ -58,17 +82,29 @@ export function setPreferences(db: Database, p: Preferences) {
 // Caller owns a short transaction. Refresh never overwrites a manual correction or decision.
 export function insert(db: Database, leads: Lead[], added: number) {
   let total = 0;
-  for (const { source, id, details, published } of leads) {
-    total += db.orm
+  for (const { source, id, details, published, jobicyUrl, applicationUrl } of leads) {
+    if (source === 'Jobicy' && !validJobicyUrl(id, jobicyUrl)) throw new Error('Missing canonical link');
+    const ref = referenceSchema.parse({ source, id });
+    const url = link({ ...ref, jobicyUrl, applicationUrl });
+    const key = keyOf(ref);
+    const inserted = db.orm
       .insert(opportunities)
       .values({
-        key: keyOf(referenceSchema.parse({ source, id })),
+        applicationUrl: url,
+        jobicyUrl: source === 'Jobicy' ? jobicyUrl : null,
+        key,
         details: JSON.stringify(detailsSchema.parse(details)),
         published,
         added,
       })
       .onConflictDoNothing()
       .run().changes;
+    total += inserted;
+    // A user may paste a complete link after discovery supplied only the ID.
+    // A later search must not replace that address with the shorter one.
+    if (!inserted && applicationUrl && url !== link({ ...ref, jobicyUrl })) {
+      db.orm.update(opportunities).set({ applicationUrl: url }).where(eq(opportunities.key, key)).run();
+    }
   }
   return total;
 }
@@ -114,16 +150,22 @@ export async function discover(
   });
   if (!acquired) return null;
   try {
-    const results = await Promise.allSettled(boards.map((b) => load(b, signal)));
+    const last = config(db)?.jobicyChecked;
+    const active = boards.filter((b) => b !== 'Jobicy' || last == null || now - last >= 3600000);
+    const results = await Promise.allSettled(active.map((b) => load(b, signal)));
     signal.throwIfAborted();
     const rows = results.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
-    const failed = boards.filter((_, i) => results[i]?.status === 'rejected');
+    const failed = active.filter((_, i) => results[i]?.status === 'rejected');
     return writeTransaction(db, () => {
       if (config(db)?.leaseUntil !== lease) return null;
       const report = { at: now, added: insert(db, rows, now), failed };
       db.orm
         .update(settings)
-        .set({ report: JSON.stringify(report), leaseUntil: 0 })
+        .set({
+          report: JSON.stringify(report),
+          leaseUntil: 0,
+          ...(active.includes('Jobicy') && !failed.includes('Jobicy') ? { jobicyChecked: now } : {}),
+        })
         .where(eq(settings.id, 1))
         .run();
       return report;

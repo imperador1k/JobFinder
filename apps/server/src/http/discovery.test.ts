@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { boards, defaults, emptyDetails } from '@jobfinder/shared';
+import { smartBoards, boards, defaults, emptyDetails } from '@jobfinder/shared';
 import { readBoard } from '../modules/discovery/boards.ts';
 import { dailyDue, discover, due, inbox, setPreferences } from '../modules/discovery/store.ts';
 import { createTestApp, ownerHeaders, publicOrigin, type TestApp } from './test-app.ts';
@@ -25,7 +25,8 @@ const at = Date.parse('2026-12-10T08:00:00Z');
 test('existing identity and origin checks protect new routes', async () => {
   expect((await t.app.inject({ url })).statusCode).toBe(401);
   expect(
-    (await t.app.inject({ method: 'POST', url: url + '/links', headers: ownerHeaders, payload: [ref] })).statusCode,
+    (await t.app.inject({ method: 'POST', url: url + '/links', headers: ownerHeaders, payload: [ref] }))
+      .statusCode,
   ).toBe(403);
   expect(inbox(t.db).items).toHaveLength(0);
 });
@@ -43,8 +44,14 @@ test('deduplicates across imports and preserves feedback and preferences', async
   ).toBe(200);
   expect((await add()).json()).toEqual({ added: 0 });
   expect(
-    (await t.app.inject({ method: 'PUT', url: url + '/preferences', headers, payload: { ...defaults, commute: 60 } }))
-      .statusCode,
+    (
+      await t.app.inject({
+        method: 'PUT',
+        url: url + '/preferences',
+        headers,
+        payload: { ...defaults, commute: 60 },
+      })
+    ).statusCode,
   ).toBe(200);
   const res = await t.app.inject({ url, headers });
   expect(res.headers['cache-control']).toBe('no-store');
@@ -74,7 +81,11 @@ test('rejects unknown fields and invalid preferences without echoing input', asy
 });
 test('public boards retain codes only and ignore irrelevant rows', () => {
   const rows = readBoard('Devoteam', {
-    content: [item, { ...item, name: 'Distributed Cloud | Career Manager' }, { ...item, location: { country: 'fr' } }],
+    content: [
+      item,
+      { ...item, name: 'Distributed Cloud | Career Manager' },
+      { ...item, location: { country: 'fr' } },
+    ],
   });
   expect(rows).toHaveLength(1);
   expect(rows[0]?.details).toMatchObject({
@@ -89,15 +100,16 @@ test('public boards retain codes only and ignore irrelevant rows', () => {
   expect(() => readBoard('BoschGroup', { content: [{ other: 'invalid' }] })).toThrow();
 });
 test('partial failure does not roll back working boards and duplicate runs do not overlap', async () => {
-  const load = async (b: Parameters<typeof readBoard>[0]) => {
+  const load = async (b: (typeof boards)[number]) => {
     if (b === 'Devoteam') throw Error('private@example.org');
-    return readBoard(b, { content: [item] });
+    if (!smartBoards.some((s) => s === b)) return [];
+    return readBoard(b as (typeof smartBoards)[number], { content: [item] });
   };
   const signal = new AbortController().signal;
   const run = () => discover(t.db, at, signal, load);
   const first = run();
   expect(await run()).toBeNull();
-  expect(await first).toEqual({ added: boards.length - 1, failed: ['Devoteam'], at });
+  expect(await first).toEqual({ added: smartBoards.length - 1, failed: ['Devoteam'], at });
   expect((await run())?.added).toBe(0);
   expect(JSON.stringify(inbox(t.db)) + t.logs()).not.toContain('private');
 });
@@ -113,7 +125,7 @@ test('daily search is opt-in, respects Lisbon DST and catches up once', async ()
 });
 test('aborting frees the lease and commits no partial data', async () => {
   const stop = new AbortController();
-  const run = discover(t.db, at, stop.signal, async (b) => readBoard(b, { content: [item] }));
+  const run = discover(t.db, at, stop.signal, async () => readBoard('Devoteam', { content: [item] }));
   stop.abort();
   await expect(run).rejects.toThrow();
   expect(inbox(t.db).items).toEqual([]);
@@ -146,4 +158,39 @@ test.each([
 ])('recognises district for %s without guessing from a country', (city, expected) => {
   const content = [{ ...item, location: { country: 'pt', city } }];
   expect(readBoard('BoschGroup', { content })[0]?.details.district).toBe(expected);
+});
+
+test('Jobicy carries the approved link across edits and skips repeated fetches for an hour', async () => {
+  const jobicyUrl = 'https://jobicy.com/jobs/456-support';
+  const job = { source: 'Jobicy' as const, id: '456' };
+  expect((await t.app.inject({ method: 'POST', url: url + '/links', headers, payload: [job] })).statusCode).toBe(
+    400,
+  );
+  let calls = 0;
+  const run = (time: number) =>
+    discover(t.db, time, new AbortController().signal, async (b) => {
+      if (b !== 'Jobicy') return [];
+      calls++;
+      return [{ ...job, jobicyUrl, details: emptyDetails, published: null }];
+    });
+  await run(at);
+  await t.app.inject({ method: 'PATCH', url: url + '/item', headers, payload: { ref: job, state: 'saved' } });
+  await run(at + 1000);
+  expect(calls).toBe(1);
+  await run(at + 3600000);
+  expect(calls).toBe(2);
+  expect(inbox(t.db).items).toMatchObject([{ jobicyUrl, state: 'saved' }]);
+});
+
+test('retains the safe job page after duplicate imports and rejects forged application links', async () => {
+  const reference = { source: 'Net-Empregos', id: '321' };
+  const page = 'https://www.net-empregos.com/321/junior-linux/';
+  const post = (applicationUrl: string) =>
+    t.app.inject({ method: 'POST', url: url + '/links', headers, payload: [{ ...reference, applicationUrl }] });
+  for (const bad of ['https://evil.example/321', page + '?token=private', page.replace('321', '999')])
+    expect((await post(bad)).statusCode).toBe(400);
+  await t.app.inject({ method: 'POST', url: url + '/links', headers, payload: [reference] });
+  expect((await post(page)).json().added).toBe(0);
+  await t.app.inject({ method: 'POST', url: url + '/links', headers, payload: [reference] });
+  expect(inbox(t.db).items[0]?.applicationUrl).toBe(page);
 });

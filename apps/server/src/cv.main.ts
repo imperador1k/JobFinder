@@ -1,3 +1,4 @@
+import { archive } from './modules/cv/archive.ts';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { loadConfig } from './config/config.ts';
@@ -12,19 +13,19 @@ async function generate() {
   const { databasePath, dataDir } = loadConfig(process.env);
   const folder = join(dataDir, 'cv');
   const db = openDatabase(databasePath);
-  const item = (() => {
-    try {
-      assertSchemaCurrent(db);
-      return inbox(db).items.find((o) => keyOf(o) === key);
-    } finally {
-      db.close();
-    }
-  })();
-  if (!item) throw Error();
-  const pdf = await renderPdf(folder, item, Boolean(flag));
-  const base = 'CV-' + item.source + '-' + item.id + (flag ? '-photo' : '');
-  await writeFile(join(folder, base + '.pdf'), pdf, { mode: 0o600 });
-  console.log('Created ' + base + '.pdf in the local cv directory. Review before submitting.');
+  try {
+    assertSchemaCurrent(db);
+    const item = inbox(db).items.find((o) => keyOf(o) === key);
+
+    if (!item) throw Error();
+    const pdf = await renderPdf(folder, item, Boolean(flag));
+    const version = archive(db, item, Boolean(flag), pdf);
+    const base = 'CV-' + item.source + '-' + item.id + '-v' + version.id + (flag ? '-photo' : '');
+    await writeFile(join(folder, base + '.pdf'), pdf, { mode: 0o600 });
+    console.log('Created ' + base + '.pdf in the local cv directory. Review before submitting.');
+  } finally {
+    db.close();
+  }
 }
 generate().catch((err) => {
   if (err instanceof Overflow) {

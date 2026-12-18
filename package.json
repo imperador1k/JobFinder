@@ -11,6 +11,7 @@
     "apps/*"
   ],
   "scripts": {
+    "start": "node scripts/start.mjs",
     "dev": "node scripts/dev.mjs",
     "build": "tsc -b && npm run build -w @jobfinder/web",
     "test": "tsc -b && vitest run",
@@ -19,6 +20,9 @@
     "db:migrate": "tsc -b && node apps/server/dist/migrate.main.js",
     "jobs:import": "tsc -b && node --env-file-if-exists=.env apps/server/dist/import.main.js",
     "itjobs:check": "tsc -b && node --env-file-if-exists=.env apps/server/dist/itjobs-check.main.js",
+    "groq:setup": "tsc -b && node apps/server/dist/groq.main.js setup",
+    "groq:check": "tsc -b && node apps/server/dist/groq.main.js check",
+    "db:backup": "tsc -b && node apps/server/dist/backup.main.js",
     "cv": "tsc -b && node apps/server/dist/cv.main.js"
   },
   "devDependencies": {

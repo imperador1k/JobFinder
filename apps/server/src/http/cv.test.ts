@@ -61,3 +61,56 @@ test.each([true, false])('reports Groq selection or fallback only when requested
   expect(result.statusCode).toBe(200);
   expect(result.headers['x-cv-selection']).toBe(used ? 'groq' : 'local');
 });
+
+test('keeps exact previous PDF bytes under the matching vacancy, independently of photo and state', async () => {
+  const original = Buffer.from('%PDF-first');
+  vi.mocked(renderPdf).mockResolvedValueOnce(original).mockResolvedValueOnce(Buffer.from('%PDF-second'));
+  const first = await t.app.inject(request);
+  const version = JSON.parse(first.headers['x-cv-version'] as string);
+  await t.app.inject({ ...request, payload: { ...payload, photo: true } });
+  await t.app.inject({
+    method: 'PATCH',
+    url: '/api/v1/discovery/item',
+    headers,
+    payload: { ref, state: 'applied' },
+  });
+  const response = await t.app.inject({ method: 'GET', url: '/api/v1/discovery', headers });
+  expect(response.json().items[0].versions).toMatchObject([{ photo: true }, { id: version.id, photo: false }]);
+  expect(response.body).not.toContain('PDF-first');
+  const download = { ...request, url: '/api/v1/cv/download', payload: { ref, id: version.id } };
+  expect((await t.app.inject({ ...download, headers: {} })).statusCode).toBe(401);
+  expect(
+    (await t.app.inject({ ...download, payload: { ref: { ...ref, id: '999' }, id: version.id } })).statusCode,
+  ).toBe(404);
+  const saved = await t.app.inject(download);
+  expect(saved.rawPayload).toEqual(original);
+  expect(saved.headers['cache-control']).toBe('no-store');
+  expect(renderPdf).toHaveBeenCalledTimes(2);
+});
+test('keeps the approved CV profile local and rejects malformed updates', async () => {
+  const url = '/api/v1/profile';
+  const read = { method: 'GET' as const, url, headers };
+  expect((await t.app.inject({ ...read, headers: {} })).statusCode).toBe(401);
+  expect((await t.app.inject(read)).json()).toEqual({ profile: null });
+  const profile = {
+    name: 'Candidate',
+    email: 'private@example.org',
+    github: 'candidate',
+    linkedin: 'candidate',
+    location: 'Lisbon',
+    education: 'Student',
+    languages: 'Portuguese',
+    freelance: 'Websites',
+    projects: [{ name: 'App', stack: 'TypeScript', tags: ['TYPESCRIPT'], bullets: ['Built an app.'] }],
+    skills: [{ group: 'Systems', text: 'Linux', tags: ['LINUX'] }],
+    headlines: [{ title: 'Student', summary: 'Interested in systems.', tags: [] }],
+  };
+  const write = { method: 'PUT' as const, url, headers, payload: profile };
+  expect((await t.app.inject({ ...write, headers: ownerHeaders })).statusCode).toBe(403);
+  expect((await t.app.inject(write)).statusCode).toBe(200);
+  expect(
+    (await t.app.inject({ ...write, payload: { ...profile, github: 'https://example.org' } })).statusCode,
+  ).toBe(400);
+  expect((await t.app.inject(read)).json()).toEqual({ profile });
+  expect(t.logs()).not.toContain(profile.email);
+});

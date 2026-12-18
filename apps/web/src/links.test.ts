@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { references, alertLinks } from './links.ts';
 import { link } from '@jobfinder/shared';
 
-test('canonical identities only, no slugs, login data, query secrets or lookalike domains', () => {
+test('canonical identities only, safe job slugs, no login data, query secrets or lookalike domains', () => {
   const refs = references(`https://www.linkedin.com/comm/jobs/view/123?tracking=private
  https://pt.linkedin.com/jobs/view/job-name-123/ https://www.net-empregos.com/432/a-name/
  https://pt.indeed.com/viewjob?jk=0123456789abcdef&tracking=secret
@@ -10,9 +10,9 @@ test('canonical identities only, no slugs, login data, query secrets or lookalik
  https://jobs.smartrecruiters.com/BoschGroup/71234-slug https://www.itjobs.pt/oferta/123`);
   expect(refs.map(link)).toEqual([
     'https://www.linkedin.com/jobs/view/123/',
-    'https://www.net-empregos.com/432/',
+    'https://www.net-empregos.com/432/a-name/',
     'https://pt.indeed.com/viewjob?jk=0123456789abcdef',
-    'https://jobs.smartrecruiters.com/BoschGroup/71234',
+    'https://jobs.smartrecruiters.com/BoschGroup/71234-slug',
   ]);
 });
 test('decodes an email locally without keeping sender or tracking link', async () => {
@@ -21,4 +21,14 @@ test('decodes an email locally without keeping sender or tracking link', async (
   );
   expect(await alertLinks(buf.buffer)).toEqual([{ source: 'LinkedIn', id: '123' }]);
   await expect(alertLinks(new ArrayBuffer(2000001))).rejects.toThrow();
+});
+test('normalises supported hiring pages and removes tracking strings', () => {
+  const refs = references(
+    'https://job-boards.greenhouse.io/cloudflare/jobs/8245197?tracking=a https://jobicy.com/jobs/123-linux-admin?utm_source=email https://careers.feedzai.com/job_description?gh_jid=345&test=private https://www.cloudflare.com/careers/jobs/?gh_jid=8245197',
+  );
+  expect(refs.map(link)).toEqual([
+    'https://boards.greenhouse.io/cloudflare/jobs/8245197?gh_jid=8245197',
+    'https://jobicy.com/jobs/123-linux-admin',
+    'https://careers.feedzai.com/job_description?gh_jid=345',
+  ]);
 });

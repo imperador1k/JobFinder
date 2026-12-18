@@ -1,6 +1,8 @@
+import { Resume } from './Resume.tsx';
 import { Cv } from './Cv.tsx';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { link, states, type Inbox, type Opportunity, type State } from '@jobfinder/shared';
+import { matchesQuery, matchesRole, portals } from './search.ts';
+import { defaults, ROLES, link, states, type Inbox, type Opportunity, type State } from '@jobfinder/shared';
 import { describeHealth, fetchHealth, type HealthView } from './health.ts';
 import { Profile, ImportLinks, Edit, label } from './forms.tsx';
 
@@ -16,14 +18,6 @@ const statuses = {
 };
 const date = (t: number) =>
   new Date(t).toLocaleDateString('pt-PT', { day: 'numeric', month: 'short', timeZone: 'Europe/Lisbon' });
-const sources = [
-  [
-    'LinkedIn',
-    'https://www.linkedin.com/jobs/search/?keywords=IT%20Support%20OR%20Backend%20OR%20Linux&location=Portugal&f_E=1%2C2&f_TPR=r604800',
-  ],
-  ['Net-Empregos', 'https://www.net-empregos.com/pesquisa-empregos.asp?chaves=suporte+junior'],
-  ['Indeed', 'https://pt.indeed.com/jobs?q=junior+backend&l=Portugal'],
-];
 function Dialog({ close, children }: { close: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -63,7 +57,12 @@ function Landscape() {
       <path fill="#366661" d="M90 146L188 97 245 118 355 78 420 99V146Z" />
       <path fill="#183d3b" d="M174 146Q255 94 322 120L420 87V146Z" />
       <path stroke="#f8d5a5" fill="none" strokeWidth="3" d="M250 146Q300 134 268 126T295 107" />
-      <path stroke="#234547" strokeWidth="2" fill="none" d="M122 42q6 -1 9 5q1 -6 8 -8M148 30q5 -1 7 3q2 -5 7 -5" />
+      <path
+        stroke="#234547"
+        strokeWidth="2"
+        fill="none"
+        d="M122 42q6 -1 9 5q1 -6 8 -8M148 30q5 -1 7 3q2 -5 7 -5"
+      />
     </svg>
   );
 }
@@ -86,8 +85,9 @@ export function App() {
   const [box, setBox] = useState<Inbox>();
   const [tab, select] = useState<State>('new');
   const [filter, choose] = useState('active');
+  const [role, setRole] = useState('preferred');
   const [query, search] = useState('');
-  const [panel, show] = useState<'profile' | 'links' | Opportunity | null>(null);
+  const [panel, show] = useState<'resume' | 'profile' | 'links' | Opportunity | null>(null);
   const [busy, wait] = useState(false);
   const [notice, tell] = useState('');
   const [error, warn] = useState('');
@@ -122,6 +122,7 @@ export function App() {
       setBox(await request());
       if (path === '/links') {
         select('new');
+        setRole('all');
         choose('active');
         search('');
         limit(12);
@@ -153,24 +154,20 @@ export function App() {
       (d.district && box?.preferences.districts.includes(d.district) ? 4 : 0)
     );
   };
+  const preferences = box?.preferences ?? defaults;
+  const sources = portals(role, preferences);
   const rows = all
     .filter(
       (o) =>
         o.state === tab &&
-        (filter === 'all' || (filter === 'active' ? o.match.status !== 'excluded' : o.match.status === filter)) &&
-        [
-          o.source,
-          o.id,
-          label(o.details.role ?? 'unknown'),
-          label(o.details.district ?? 'unknown'),
-          label(o.details.model),
-          label(o.details.workload),
-          label(o.details.seniority),
-          ...o.details.skills,
-        ]
-          .join(' ')
-          .toLowerCase()
-          .includes(query.trim().toLowerCase()),
+        (filter === 'all' ||
+          (filter === 'pdf'
+            ? !!o.versions?.length
+            : filter === 'active'
+              ? o.match.status !== 'excluded'
+              : o.match.status === filter)) &&
+        matchesRole(role, o, preferences) &&
+        matchesQuery(query, o, label),
     )
     .sort((a, b) => rank(b) - rank(a) || (b.published ?? b.added) - (a.published ?? a.added));
   const report = box?.report;
@@ -183,9 +180,14 @@ export function App() {
           </span>{' '}
           JobFinder
         </strong>
-        <button className="plain" disabled={!box || busy} onClick={() => show('profile')}>
-          Preferências
-        </button>
+        <div className="buttons">
+          <button className="plain" disabled={busy} onClick={() => show('resume')}>
+            O meu CV
+          </button>
+          <button className="plain" disabled={!box || busy} onClick={() => show('profile')}>
+            Preferências
+          </button>
+        </div>
       </header>
       <section className="hero">
         <Landscape />
@@ -211,6 +213,7 @@ export function App() {
                 aria-pressed={t === tab}
                 onClick={() => {
                   select(t);
+                  setRole(t === 'new' ? 'preferred' : 'all');
                   choose(t === 'new' ? 'active' : 'all');
                   limit(12);
                   search('');
@@ -223,7 +226,11 @@ export function App() {
           </nav>
           <section>
             <small>PESQUISA PÚBLICA</small>
-            <p>6 empresas em Portugal</p>
+            <p>10 empresas e vagas remotas de vários empregadores</p>
+            <a href="https://jobicy.com" target="_blank" rel="noreferrer">
+              Remoto via Jobicy <Arrow />
+            </a>
+            <p>Atualização da Jobicy no máximo uma vez por hora.</p>
             <p>
               {report
                 ? 'Última pesquisa · ' +
@@ -241,6 +248,7 @@ export function App() {
           </section>
           <section>
             <small>PROCURAR NOS PORTAIS</small>
+            <p>Escolhe uma função específica para a procurar nos três portais.</p>
             {sources.map(([s, u]) => (
               <a target="_blank" rel="noreferrer" key={s} href={u}>
                 {s}{' '}
@@ -253,11 +261,40 @@ export function App() {
           </section>
         </aside>
         <article>
+          <div className="roleFilter">
+            <label htmlFor="role-filter">Função</label>
+            <select
+              id="role-filter"
+              value={role}
+              onChange={(e) => {
+                setRole(e.target.value);
+                limit(12);
+              }}
+            >
+              <option value="preferred">As minhas áreas</option>
+              <option value="all">Todas as funções</option>
+              <option value="unknown">Função por confirmar</option>
+              <optgroup label="Preferências">
+                {preferences.roles.map((r) => (
+                  <option key={r} value={r}>
+                    {label(r)}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Outras funções">
+                {ROLES.filter((r) => !preferences.roles.includes(r)).map((r) => (
+                  <option key={r} value={r}>
+                    {label(r)}
+                  </option>
+                ))}
+              </optgroup>
+            </select>
+          </div>
           <div className="filters">
             <input
               type="search"
               aria-label="Filtrar"
-              placeholder="Função, fonte, distrito…"
+              placeholder="Ex. Linux júnior, Lisboa…"
               value={query}
               onChange={(e) => {
                 search(e.target.value);
@@ -269,11 +306,13 @@ export function App() {
               value={filter}
               onChange={(e) => {
                 choose(e.target.value);
+                if (e.target.value === 'pdf') setRole('all');
                 limit(12);
               }}
             >
               <option value="active">Sem excluídas</option>
               <option value="all">Todas</option>
+              <option value="pdf">Com CV guardado</option>
               {Object.entries(statuses).map(([v, n]) => (
                 <option key={v} value={v}>
                   {n}
@@ -281,6 +320,20 @@ export function App() {
               ))}
             </select>
           </div>
+          {role === 'preferred' && (
+            <p>
+              Filtrado pelas preferências.{' '}
+              <button
+                className="plain"
+                onClick={() => {
+                  setRole('all');
+                  limit(12);
+                }}
+              >
+                Ver todas as funções
+              </button>
+            </p>
+          )}
           <div role="status">
             {notice}
             {!panel && error && <p className="bad">{error}</p>}
@@ -292,7 +345,7 @@ export function App() {
               <h2>{!all.length ? 'Começa a tua pesquisa' : 'Sem vagas nesta seleção'}</h2>
               <p>
                 {!all.length
-                  ? 'Pesquisa os anúncios públicos das seis empresas ou adiciona vagas a partir dos teus alertas.'
+                  ? 'Pesquisa por função nas fontes públicas ou adiciona vagas a partir dos teus alertas.'
                   : 'Experimenta outro filtro ou outra lista.'}
               </p>
             </div>
@@ -308,7 +361,8 @@ export function App() {
                   <section className="card" key={link(o)}>
                     <div className="top">
                       <small>
-                        {o.source} #{o.id} · {o.published ? 'Publicada' : 'Adicionada'} a {date(o.published ?? o.added)}
+                        {o.source} #{o.id} · {o.published ? 'Publicada' : 'Adicionada'} a{' '}
+                        {date(o.published ?? o.added)}
                       </small>
                       <span className={'tag ' + m.status}>{statuses[m.status]}</span>
                     </div>
@@ -342,11 +396,46 @@ export function App() {
                         <p key={q}>– {q}</p>
                       ))}
                     </details>
-                    <Cv item={o} />
+                    <Cv
+                      item={o}
+                      onVersion={(v) =>
+                        setBox(
+                          (current) =>
+                            current && {
+                              ...current,
+                              items: current.items.map((item) =>
+                                item.source === o.source && item.id === o.id
+                                  ? {
+                                      ...item,
+                                      versions: [v, ...(item.versions ?? []).filter((old) => old.id !== v.id)],
+                                    }
+                                  : item,
+                              ),
+                            },
+                        )
+                      }
+                    />
                     <div className="buttons">
                       <a href={link(o)} target="_blank" rel="noreferrer">
-                        Ver anúncio <Arrow />
+                        Abrir candidatura <Arrow />
                       </a>
+                      <button
+                        className="plain"
+                        onClick={async (e) => {
+                          const button = e.currentTarget;
+                          try {
+                            await navigator.clipboard.writeText(link(o));
+                            button.textContent = 'Copiado';
+                            setTimeout(() => {
+                              button.textContent = 'Copiar link';
+                            }, 1600);
+                          } catch {
+                            window.prompt('Copia o link da candidatura', link(o));
+                          }
+                        }}
+                      >
+                        Copiar link
+                      </button>
                       <button className="plain" onClick={() => show(o)}>
                         Editar condições
                       </button>
@@ -379,12 +468,23 @@ export function App() {
           }}
         >
           <fieldset disabled={busy}>
-            {panel === 'profile' ? (
+            {panel === 'resume' ? (
+              <Resume
+                done={() => {
+                  show(null);
+                  tell('Perfil guardado. Já podes gerar o CV em cada vaga.');
+                }}
+              />
+            ) : panel === 'profile' ? (
               <Profile initial={box.preferences} save={(p) => act('/preferences', 'PUT', p)} />
             ) : panel === 'links' ? (
               <ImportLinks save={(refs) => act('/links', 'POST', refs)} />
             ) : (
-              <Edit initial={panel.details} save={(details) => act('/item', 'PATCH', { ref: ref(panel), details })} />
+              <Edit
+                initial={panel.details}
+                reference={ref(panel)}
+                save={(details) => act('/item', 'PATCH', { ref: ref(panel), details })}
+              />
             )}
           </fieldset>
           {error && <p role="alert">{error}</p>}
