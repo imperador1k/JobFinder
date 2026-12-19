@@ -7,7 +7,7 @@ git pull --ff-only origin main
 npm start
 ```
 
-O primeiro arranque instala as dependências, prepara o Chromium para os PDFs e atualiza a base de dados. Se já tiveres dados, guarda uma cópia privada antes de atualizar. Esta versão acrescenta a migração 0005 ao histórico de CVs; se usares `npm run dev` ou o CLI diretamente, para a aplicação e executa `npm run db:migrate` antes de arrancar. Abre http://127.0.0.1:5173 e mantém o terminal aberto. Usa Ctrl+C para parar.
+O primeiro arranque instala as dependências, prepara o Chromium para os PDFs e atualiza a base de dados. Se já tiveres dados, guarda uma cópia privada antes de atualizar. A atualização acrescenta a fila persistente de análise e mantém o histórico de CVs, as correções manuais e o estado das candidaturas. Se usares `npm run dev` ou o CLI diretamente, para a aplicação e executa `npm run db:migrate` antes de arrancar. Abre http://127.0.0.1:5173 e mantém o terminal aberto. Usa Ctrl+C para parar.
 
 1. Em **O meu CV**, preenche os dados pessoais, o perfil profissional, as competências, os projetos, a formação e os idiomas. Podes colar o URL completo do GitHub ou LinkedIn. Adiciona ou remove entradas e guarda apenas afirmações verdadeiras. A fotografia JPEG é opcional e podes carregá-la nessa secção.
 2. Em **Preferências**, escolhe as funções, os distritos e os horários. Ativa a pesquisa diária se quiseres. O processo tem de estar ligado.
@@ -23,6 +23,10 @@ Num terminal privado, executa `npm run groq:setup`. Aguarda pelo pedido da chave
 O ITJobs continua em pausa. A pesquisa automática cobre seis empresas do SmartRecruiters, cinco da Greenhouse, três boards públicos da Ashby e vagas remotas de vários empregadores na Jobicy. Em **Função**, escolhe uma área para atualizar também os atalhos dos portais. Usa **Todas as funções** para incluir ofertas fora das tuas preferências. Confirma sempre se podes trabalhar a partir de Portugal. Consulta o README para conheceres os limites e a configuração.
 
 A primeira página mostra um resumo real das vagas novas e corresponde às categorias recomendadas, boas ou por confirmar. O filtro **Publicadas hoje** usa o horário de Lisboa. No telefone, o navegador pode oferecer **Adicionar ao ecrã inicial** através do ficheiro de instalação PWA.
+
+## Análise automática das vagas
+
+Com o worker ligado, as vagas guardadas em SmartRecruiters, Greenhouse, Ashby e Jobicy entram numa fila persistente. O worker analisa pequenos grupos entre pesquisas, incluindo vagas antigas; falhas temporárias são repetidas com limites. A página mostra quantas estão pendentes, analisadas, parciais ou indisponíveis. Só são guardados códigos e intervalos numéricos controlados, nunca a descrição original. As alterações manuais e o estado da candidatura não são substituídos. Confirma sempre os requisitos no anúncio original.
 
 
 ## Confirmar requisitos

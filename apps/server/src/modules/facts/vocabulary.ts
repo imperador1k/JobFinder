@@ -35,11 +35,23 @@ export const ROLE_WORDS: Words<Role> = {
 export const SENIORITY_WORDS: Words<Exclude<Seniority, 'UNKNOWN'>> = {
   INTERNSHIP: ['estagio', 'estagios', 'estagiario', 'estagiaria', 'internship', 'intern'],
   TRAINEE: ['trainee', 'trainees'],
-  ENTRY_LEVEL: ['entry level', 'entry-level', 'recem-licenciado', 'recem-licenciada', 'recem licenciado', 'recem licenciada', 'graduate', 'graduates', 'primeiro emprego'],
+  ENTRY_LEVEL: ['entry level', 'entry-level', 'recem-licenciado', 'recem-licenciada', 'recem licenciado', 'recem licenciada', 'primeiro emprego'],
+  GRADUATE: ['graduate', 'graduates', 'recent graduate', 'recent graduates'],
+  ASSOCIATE: ['associate'],
+  ENGINEER_I: ['engineer i', 'engineer 1'],
+  LEVEL_1: ['level 1', 'level i', 'l1'],
   JUNIOR: ['junior', 'jr'],
   MID: ['mid', 'mid-level', 'mid level', 'pleno', 'intermediate', 'intermedio', 'medior'],
   SENIOR: ['senior', 'sr'],
-  LEAD: ['lead', 'leader', 'lider', 'team leader', 'tech lead', 'technical lead', 'head of', 'chefe de equipa', 'coordenador', 'coordenadora', 'coordinator', 'principal'],
+  ENGINEER_II: ['engineer ii', 'engineer 2'],
+  LEVEL_2: ['level 2', 'level ii', 'l2'],
+  ENGINEER_III: ['engineer iii', 'engineer 3'],
+  LEVEL_3: ['level 3', 'level iii', 'l3'],
+  STAFF: ['staff engineer', 'staff developer'],
+  LEAD: ['lead', 'leader', 'lider', 'team leader', 'tech lead', 'technical lead', 'head of', 'chefe de equipa', 'coordenador', 'coordenadora', 'coordinator'],
+  PRINCIPAL: ['principal'],
+  MANAGER: ['manager', 'managing director', 'gerente', 'gestor de equipa', 'gestora de equipa'],
+  DIRECTOR: ['director', 'diretor', 'diretora'],
 };
 
 export const TECHNOLOGY_WORDS: Words<Technology> = {

@@ -150,6 +150,68 @@ export const discoverySettings = sqliteTable('discovery_settings', {
   jobicyChecked: integer('jobicy_checked'),
 }, t => [check('single_profile', sql`${t.id} = 1`)]);
 
+export const opportunityAnalyses = sqliteTable(
+  'opportunity_analyses',
+  {
+    opportunityKey: text('opportunity_key').primaryKey().references(() => opportunities.key, { onDelete: 'cascade' }),
+    source: text('source').notNull(),
+    status: text('status', {
+      enum: ['pending', 'processing', 'analysed', 'partial', 'failed', 'unavailable', 'retry_scheduled', 'manual_review'],
+    }).notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+    lastAnalysisAt: integer('last_analysis_at'),
+    lastSuccessAt: integer('last_success_at'),
+    attemptCount: integer('attempt_count').notNull().default(0),
+    nextRetryAt: integer('next_retry_at'),
+    extractorVersion: integer('extractor_version').notNull().default(0),
+    failureReason: text('failure_reason', {
+      enum: [
+        'unsupported_source',
+        'provider_not_found',
+        'provider_forbidden',
+        'provider_rate_limited',
+        'provider_unavailable',
+        'invalid_response',
+        'empty_description',
+        'description_too_short',
+        'retry_exhausted',
+      ],
+    }),
+    coverage: integer('coverage'),
+    leaseUntil: integer('lease_until').notNull().default(0),
+    manualInformation: integer('manual_information', { mode: 'boolean' }).notNull().default(false),
+    manualFields: text('manual_fields', { mode: 'json' }).$type<string[]>().notNull().default([]),
+  },
+  (table) => [
+    index('opportunity_analyses_due').on(table.status, table.nextRetryAt, table.createdAt),
+    index('opportunity_analyses_source_due').on(table.source, table.status, table.nextRetryAt, table.createdAt),
+    check(
+      'opportunity_analysis_status',
+      sql`${table.status} IN ('pending','processing','analysed','partial','failed','unavailable','retry_scheduled','manual_review')`,
+    ),
+    check(
+      'opportunity_analysis_failure',
+      sql`${table.failureReason} IS NULL OR ${table.failureReason} IN ('unsupported_source','provider_not_found','provider_forbidden','provider_rate_limited','provider_unavailable','invalid_response','empty_description','description_too_short','retry_exhausted')`,
+    ),
+    check('opportunity_analysis_coverage', sql`${table.coverage} IS NULL OR ${table.coverage} BETWEEN 0 AND 100`),
+    check(
+      'opportunity_analysis_manual_fields',
+      sql`json_valid(${table.manualFields}) AND json_type(${table.manualFields}) = 'array'`,
+    ),
+  ],
+);
+
+export const analysisQueueSettings = sqliteTable(
+  'analysis_queue_settings',
+  {
+    id: integer('id').primaryKey(),
+    leaseUntil: integer('lease_until').notNull().default(0),
+    lastSource: text('last_source'),
+  },
+  (table) => [check('analysis_queue_settings_singleton', sql`${table.id} = 1`)],
+);
+
 export const cvVersions = sqliteTable('cv_versions', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   opportunity: text('opportunity').notNull().references(() => opportunities.key),

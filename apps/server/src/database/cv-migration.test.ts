@@ -19,7 +19,7 @@ afterEach(() => {
   rmSync(folder, { recursive: true, force: true });
 });
 
-test('migration 0005 keeps legacy archived PDFs and marks them approved', () => {
+test('later migrations preserve archived PDFs, manual details, application state and links', () => {
   const old = join(folder, 'old-migrations');
   mkdirSync(join(old, 'meta'), { recursive: true });
   const journal = JSON.parse(readFileSync(join(current, 'meta/_journal.json'), 'utf8')) as {
@@ -33,9 +33,14 @@ test('migration 0005 keeps legacy archived PDFs and marks them approved', () => 
   const path = join(folder, 'jobfinder.db');
   db = openDatabase(path);
   runMigrations(db, old);
+  const manualDetails = JSON.stringify({ role: 'SYSTEMS_ADMINISTRATION', hours: 'fixed' });
+  db.sqlite.prepare(
+    `INSERT INTO opportunities
+      (key, details, state, added, published, application_url)
+     VALUES (?, ?, 'saved', 1, 2, ?)`,
+  ).run('LinkedIn:123', manualDetails, 'https://www.linkedin.com/jobs/view/123/');
   db.sqlite.exec(
-    "INSERT INTO opportunities (key, details, added) VALUES ('LinkedIn:123', '{}', 1);" +
-      "INSERT INTO cv_versions (opportunity, created, photo, pdf) VALUES ('LinkedIn:123', 123456, 1, X'255044462D312E34');",
+    "INSERT INTO cv_versions (opportunity, created, photo, pdf) VALUES ('LinkedIn:123', 123456, 1, X'255044462D312E34');",
   );
 
   runMigrations(db);
@@ -58,5 +63,19 @@ test('migration 0005 keeps legacy archived PDFs and marks them approved', () => 
     profile_hash: null,
   });
   expect(Buffer.from(row.pdf as Uint8Array).toString()).toBe('%PDF-1.4');
+  const opportunity = db.sqlite.prepare(
+    'SELECT details, state, added, published, verified_at, application_url FROM opportunities WHERE key = ?',
+  ).get('LinkedIn:123') as Record<string, unknown>;
+  expect(opportunity).toEqual({
+    details: manualDetails,
+    state: 'saved',
+    added: 1,
+    published: 2,
+    verified_at: null,
+    application_url: 'https://www.linkedin.com/jobs/view/123/',
+  });
+  expect(db.sqlite.prepare(
+    'SELECT status, failure_reason FROM opportunity_analyses WHERE opportunity_key = ?',
+  ).get('LinkedIn:123')).toEqual({ status: 'unavailable', failure_reason: 'unsupported_source' });
   expect(db.sqlite.pragma('foreign_key_check')).toEqual([]);
 });

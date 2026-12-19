@@ -151,35 +151,81 @@ const NUMBER_WORDS = new Map(
     .flatMap((words, index) => words.split(' ').map((word) => [word, index + 1] as const)),
 );
 const NO_EXPERIENCE =
-  /sem (?:qualquer )?experiencia|(?:nao|not) (?:e |is )?(?:necessaria|exigida|requerida|obrigatoria|required|needed|necessary) (?:qualquer )?(?:experiencia|experience)|experiencia (?:previa |profissional )?nao (?:e )?(?:necessaria|obrigatoria|exigida)|no (?:prior |previous )?experience (?:is )?(?:required|needed|necessary)|without (?:prior |previous )?experience/;
-const RANGE = new RegExp(`${NUMBER} ?(?:a|-|to|ate|or|ou) ?${NUMBER} ?\\+? ?${YEARS}`, 'g');
+  /sem (?:qualquer )?(?:experiencia|experiencia profissional)|(?:nao|not) (?:e |is )?(?:necessaria|exigida|requerida|obrigatoria|required|needed|necessary) (?:qualquer )?(?:experiencia|experience)|experiencia (?:previa |profissional )?nao (?:e )?(?:necessaria|obrigatoria|exigida)|no (?:prior |previous )?experience (?:is )?(?:required|needed|necessary)|without (?:prior |previous )?experience|recent graduates? (?:are )?welcome|recem-licenciados? (?:sao )?bem-vindos?/;
+const RANGE = new RegExp(`(?:entre |between )?${NUMBER} ?(?:a|e|-|to|ate|and|or|ou) ?${NUMBER} ?\\+? ?${YEARS}`, 'g');
 const UP_TO = new RegExp(`(?:ate|up to|maximo de|no maximo|max\\.?) ?${NUMBER} ?${YEARS}`, 'g');
-const AT_LEAST = new RegExp(`(?:\\+ ?)?${NUMBER} ?\\+? ?(?:ou mais )?${YEARS}`, 'g');
+const AT_LEAST = new RegExp(`(?:(?:at least|minimum of|minimum|pelo menos|minimo de|minimo) )?(?:\\+ ?)?${NUMBER} ?\\+? ?(?:ou mais )?${YEARS}`, 'g');
 /** Sentences about the company's own history, such as "20 anos de experiência no mercado". */
 const ABOUT_THE_COMPANY = /\b(?:empresa|company|mercado|market|fundad|founded|historia|history|grupo|group)/;
 
 type Years = NonNullable<JobFacts['experienceYears']>;
+type ExperienceRequirement = JobFacts['experienceRequirements'][number];
 
 function readNumber(value: string): number {
   return NUMBER_WORDS.get(value) ?? Number(value);
 }
 
-function experienceIn(sentence: string): Years[] {
-  if (!/experienc/.test(sentence) || ABOUT_THE_COMPANY.test(sentence)) return [];
-  if (NO_EXPERIENCE.test(sentence)) return [{ min: 0, max: null }];
-  const found: Years[] = [];
+function experienceArea(sentence: string): ExperienceRequirement['area'] {
+  if (/it support|technical support|help ?desk|service desk|suporte (?:tecnico|a utilizadores)|apoio ao utilizador|funcoes de suporte/.test(sentence))
+    return 'IT_SUPPORT';
+  if (/systems? administration|system administration|sysadmin|administracao de sistemas|administracao de servidores/.test(sentence))
+    return 'SYSTEMS_ADMINISTRATION';
+  if (/cloud|nuvem/.test(sentence)) return 'CLOUD';
+  if (/network|networking|redes/.test(sentence)) return 'NETWORKING';
+  if (/software development|software engineering|desenvolvimento de software|programacao/.test(sentence))
+    return 'SOFTWARE_DEVELOPMENT';
+  if (/security|cybersecurity|seguranca/.test(sentence)) return 'SECURITY';
+  return 'GENERAL';
+}
+
+function experienceRequirement(sentence: string, section: Section): ExperienceRequirement['requirement'] {
+  if (NO_EXPERIENCE.test(sentence)) return 'OPTIONAL';
+  if (/preferred|preferably|nice to have|would be a plus|is a plus|bonus|valued|valorizad|preferencial|mais-valia|desejavel/.test(sentence))
+    return 'PREFERRED';
+  if (/optional|opcional|not required|not mandatory|not essential|nao (?:e )?(?:obrigatorio|obrigatoria|necessario|necessaria)/.test(sentence))
+    return 'OPTIONAL';
+  if (/required|mandatory|must have|at least|minimum|obrigatori|imprescindivel|necessari|exigid|minimo de|pelo menos/.test(sentence))
+    return 'REQUIRED';
+  if (section === 'REQUIRED') return 'REQUIRED';
+  if (section === 'PREFERRED') return 'PREFERRED';
+  return 'UNKNOWN';
+}
+
+function experienceIn(sentence: string, section: Section): ExperienceRequirement[] {
+  if (ABOUT_THE_COMPANY.test(sentence)) return [];
+  const context =
+    /experienc|experiencia|similar role|similar position|relevant role|funcoes semelhantes|funcao semelhante/.test(sentence) ||
+    /years?.*(?:would be a plus|is a plus|preferred)|anos?.*(?:valorizad|mais-valia|preferencial)/.test(sentence);
+  const requirement = experienceRequirement(sentence, section);
+  const optionalWithoutYears =
+    /(?:experienc|experiencia).*(?:valued|valorizad|preferred|preferida).*(?:not required|not mandatory|nao obrigatoria|nao obrigatorio)/.test(sentence);
+  if (NO_EXPERIENCE.test(sentence) || optionalWithoutYears)
+    return [{ area: experienceArea(sentence), min: 0, max: null, requirement: 'OPTIONAL' }];
+  if (!context) return [];
+
+  const found: Array<Years & { start: number; end: number }> = [];
   let rest = sentence;
   for (const [pattern, read] of [
     [RANGE, (m: RegExpExecArray) => ({ min: readNumber(m[1]!), max: readNumber(m[2]!) })],
     [UP_TO, (m: RegExpExecArray) => ({ min: 0, max: readNumber(m[1]!) })],
     [AT_LEAST, (m: RegExpExecArray) => ({ min: readNumber(m[1]!), max: null })],
   ] as const) {
-    rest = rest.replace(pattern, (...args) => {
-      found.push(read(args as unknown as RegExpExecArray));
-      return ' ';
-    });
+    const matcher = new RegExp(pattern.source, 'g');
+    let match: RegExpExecArray | null;
+    while ((match = matcher.exec(rest)) !== null) {
+      const start = match.index;
+      const end = start + match[0].length;
+      found.push({ ...read(match), start, end });
+      rest = rest.slice(0, start) + ' '.repeat(match[0].length) + rest.slice(end);
+      matcher.lastIndex = end;
+    }
   }
-  return found.filter(({ min, max }) => min <= MAX_EXPERIENCE_YEARS && (max === null || (max >= min && max <= MAX_EXPERIENCE_YEARS)));
+  return found
+    .filter(({ min, max }) => min <= MAX_EXPERIENCE_YEARS && (max === null || (max >= min && max <= MAX_EXPERIENCE_YEARS)))
+    .map(({ min, max, start, end }) => {
+      const near = sentence.slice(Math.max(0, start - 60), Math.min(sentence.length, end + 60));
+      return { area: experienceArea(near), min, max, requirement };
+    });
 }
 
 const PORTUGUESE_WORDS = new Set(['de', 'que', 'para', 'com', 'em', 'os', 'as', 'uma', 'na', 'das', 'dos', 'ao', 'experiencia', 'conhecimentos', 'equipa', 'empresa']);
@@ -229,7 +275,11 @@ export function completenessOf(description: string): 'complete' | 'incomplete' {
 
 /** Ambiguity gives UNKNOWN or leaves a value out: a fact is only stored when the text states it. */
 export function extractFacts({ title, description }: JobText): JobFacts {
-  const titleMatches = findTerms(simplify(title.slice(0, MAX_TITLE_LENGTH)), TITLE_TERMS);
+  const titleText = simplify(title.slice(0, MAX_TITLE_LENGTH));
+  const titleMatches = [
+    ...findTerms(titleText, TITLE_TERMS.filter(({ category }) => category === 'role')),
+    ...findTerms(titleText, TITLE_TERMS.filter(({ category }) => category === 'seniority')),
+  ];
   const seniorities = sortedCodes(titleMatches.filter(({ category }) => category === 'seniority').map(({ code }) => code as Seniority));
 
   const text = simplify(description.slice(0, MAX_TEXT_LENGTH));
@@ -241,7 +291,7 @@ export function extractFacts({ title, description }: JobText): JobFacts {
   const responsibilities = new Set<string>();
   const workRequirements = new Set<string>();
   const workModels = new Set<string>();
-  const experience: Years[] = [];
+  const experience: ExperienceRequirement[] = [];
 
   let next = 0;
   for (const sentence of readSentences(text)) {
@@ -256,7 +306,7 @@ export function extractFacts({ title, description }: JobText): JobFacts {
     for (const { category, code } of affirmed) if (category === 'workModel') workModels.add(code);
     if (sentence.section === 'OFFER') continue;
 
-    experience.push(...experienceIn(text.slice(sentence.start, sentence.end)));
+    experience.push(...experienceIn(text.slice(sentence.start, sentence.end), sentence.section));
     const requirement = requirementOf(affirmed, inSentence.filter(isNegated), sentence.section);
     const levels = inSentence.filter(({ category }) => category === 'languageLevel');
     const aboutLanguages = sentence.section === 'LANGUAGES' || levels.length > 0 || inSentence.some(({ category }) => category === 'languageContext');
@@ -277,11 +327,28 @@ export function extractFacts({ title, description }: JobText): JobFacts {
     }
   }
 
-  const experienceValues = new Set(experience.map((value) => JSON.stringify(value)));
+  const experienceRequirements = [...new Map(
+    experience.map((value) => [
+      `${value.area}:${String(value.min).padStart(2, '0')}:${value.max ?? 'x'}:${value.requirement}`,
+      value,
+    ]),
+  ).values()].sort((a, b) => {
+    const left = `${a.area}:${String(a.min).padStart(2, '0')}:${a.max ?? 'x'}:${a.requirement}`;
+    const right = `${b.area}:${String(b.min).padStart(2, '0')}:${b.max ?? 'x'}:${b.requirement}`;
+    return left < right ? -1 : left > right ? 1 : 0;
+  });
+  const experienceValues = new Set(
+    experienceRequirements.map(({ min, max }) => JSON.stringify({ min, max })),
+  );
+  const experienceYears =
+    experienceValues.size === 1 && experienceRequirements.length
+      ? { min: experienceRequirements[0]!.min, max: experienceRequirements[0]!.max }
+      : null;
   const facts = {
     roles: sortedCodes(titleMatches.filter(({ category }) => category === 'role').map(({ code }) => code)),
     seniority: seniorities.length === 1 ? seniorities[0]! : 'UNKNOWN',
-    experienceYears: experienceValues.size === 1 ? experience[0]! : null,
+    experienceRequirements,
+    experienceYears,
     education: sortedMentions(education),
     technologies: sortedMentions(technologies),
     certifications: sortedMentions(certifications),

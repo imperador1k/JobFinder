@@ -9,7 +9,7 @@ import { jobListings, jobs, sourceSyncs } from '../../database/schema.ts';
 import { createLogger } from '../../logging.ts';
 import { createItJobsClient } from '../sources/itjobs/client.ts';
 import { type FakeItJobs, sendJson, startFakeItJobs, testKey } from '../sources/itjobs/fake-server.ts';
-import { UNKNOWN_FACTS } from '../facts/facts.ts';
+import { FACTS_VERSION, UNKNOWN_FACTS } from '../facts/facts.ts';
 import { itJobsItem } from '../sources/itjobs/fixtures.ts';
 import { createItJobsSource } from '../sources/itjobs/source.ts';
 import type { JobSource } from '../sources/source.ts';
@@ -77,7 +77,7 @@ describe('saving', () => {
           technologies: [{ code: 'LINUX', requirement: 'MENTIONED' }],
           responsibilities: ['SYSTEM_ADMINISTRATION', 'USER_SUPPORT'],
         },
-        factsVersion: 1,
+        factsVersion: FACTS_VERSION,
         publishedAt: new Date('2026-07-06T12:37:20.000Z'),
         sourceUpdatedAt: new Date('2026-12-01T09:00:00.000Z'),
         firstSeenAt: start,

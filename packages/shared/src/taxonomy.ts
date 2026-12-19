@@ -9,10 +9,42 @@ export const ROLES = [
   'SECURITY', 'SOFTWARE_DEVELOPMENT', 'SYSTEMS_ADMINISTRATION', 'TECHNICAL_SUPPORT',
 ] as const;
 
-export const SENIORITIES = ['INTERNSHIP', 'TRAINEE', 'ENTRY_LEVEL', 'JUNIOR', 'MID', 'SENIOR', 'LEAD', 'UNKNOWN'] as const;
+export const SENIORITIES = [
+  'INTERNSHIP',
+  'TRAINEE',
+  'ENTRY_LEVEL',
+  'GRADUATE',
+  'ASSOCIATE',
+  'ENGINEER_I',
+  'LEVEL_1',
+  'JUNIOR',
+  'MID',
+  'ENGINEER_II',
+  'LEVEL_2',
+  'ENGINEER_III',
+  'LEVEL_3',
+  'SENIOR',
+  'STAFF',
+  'LEAD',
+  'PRINCIPAL',
+  'MANAGER',
+  'DIRECTOR',
+  'UNKNOWN',
+] as const;
 
 /** How the text asks for something. MENTIONED means that it does not say. */
 export const REQUIREMENTS = ['REQUIRED', 'PREFERRED', 'MENTIONED'] as const;
+export const EXPERIENCE_AREAS = [
+  'GENERAL',
+  'IT_SUPPORT',
+  'SYSTEMS_ADMINISTRATION',
+  'CLOUD',
+  'NETWORKING',
+  'SOFTWARE_DEVELOPMENT',
+  'SECURITY',
+  'OTHER',
+] as const;
+export const EXPERIENCE_REQUIREMENT_LEVELS = ['REQUIRED', 'PREFERRED', 'OPTIONAL', 'UNKNOWN'] as const;
 
 export const EDUCATION_LEVELS = ['SECONDARY', 'VOCATIONAL', 'BACHELOR', 'MASTER', 'DOCTORATE'] as const;
 
@@ -72,6 +104,8 @@ export const SALARY_TAXES = ['gross', 'net'] as const;
 export type Role = (typeof ROLES)[number];
 export type Seniority = (typeof SENIORITIES)[number];
 export type Requirement = (typeof REQUIREMENTS)[number];
+export type ExperienceArea = (typeof EXPERIENCE_AREAS)[number];
+export type ExperienceRequirementLevel = (typeof EXPERIENCE_REQUIREMENT_LEVELS)[number];
 export type EducationLevel = (typeof EDUCATION_LEVELS)[number];
 export type Technology = (typeof TECHNOLOGIES)[number];
 export type Certification = (typeof CERTIFICATIONS)[number];

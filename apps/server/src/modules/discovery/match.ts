@@ -1,6 +1,8 @@
 import type { CandidateMatchingEvidence, Details, Match, Preferences } from '@jobfinder/shared';
 
 const minutes = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3));
+const HARD_SENIORITIES = ['SENIOR', 'STAFF', 'LEAD', 'PRINCIPAL', 'MANAGER', 'DIRECTOR'];
+const MID_SENIORITIES = ['MID', 'ENGINEER_II', 'ENGINEER_III', 'LEVEL_2', 'LEVEL_3'];
 
 /** Points are normalised only over observed criteria. Unknowns always block recommendation. */
 export function evaluate(d: Details, p: Preferences, evidence?: CandidateMatchingEvidence): Match {
@@ -30,9 +32,21 @@ export function evaluate(d: Details, p: Preferences, evidence?: CandidateMatchin
             ? 1
             : 0,
   );
+  const roleFraction = d.role === null ? null : Number(p.roles.includes(d.role));
+  const technicalObserved = (roleFraction === null ? 0 : 40) + (skillFractions.length ? 60 : 0);
+  const technicalPoints =
+    (roleFraction === null ? 0 : 40 * roleFraction) +
+    (skillFractions.length
+      ? 60 * skillFractions.reduce<number>((sum, fraction) => sum + fraction, 0) / skillFractions.length
+      : 0);
+  const technicalCoverage = Math.round((technicalObserved * 100) / 100);
+  const technicalRelevance = technicalObserved
+    ? Math.round((technicalPoints * 100) / technicalObserved)
+    : null;
+
   assess(
     15,
-    d.role === null ? null : Number(p.roles.includes(d.role)),
+    roleFraction,
     d.role && p.roles.includes(d.role) ? 'Função pretendida' : 'Outra função',
     'Confirmar função',
   );
@@ -49,31 +63,39 @@ export function evaluate(d: Details, p: Preferences, evidence?: CandidateMatchin
       ' competências com evidência',
     'Identificar competências',
   );
-  const senior = ['SENIOR', 'LEAD'].includes(d.seniority);
+  const senior = HARD_SENIORITIES.includes(d.seniority);
   if (senior) exclusions.push('Função sénior ou de liderança');
+  const seniorityFraction =
+    d.seniority === 'UNKNOWN' ? null : senior ? 0 : MID_SENIORITIES.includes(d.seniority) ? 0.5 : 1;
+  assess(10, seniorityFraction, 'Senioridade', 'Confirmar senioridade');
+
+  const requirements = d.experienceRequirements.length
+    ? d.experienceRequirements.filter(({ requirement }) => requirement === 'REQUIRED')
+    : d.yearsRequired === null
+      ? []
+      : [{ min: d.yearsRequired, requirement: 'REQUIRED' as const }];
+  const stretchExperience = requirements.some(({ min }) => min > p.years && min < 4);
+  const excludedExperience = requirements.some(({ min }) => min >= 4);
+  if (excludedExperience) exclusions.push('Exige quatro ou mais anos de experiência profissional');
+  if (requirements.some(({ min }) => min > p.years))
+    questions.push('Experiência obrigatória superior à profissional declarada');
+  const preferredYears = d.experienceRequirements.filter(({ requirement }) => requirement === 'PREFERRED');
+  if (preferredYears.some(({ min }) => min > p.years))
+    questions.push('Experiência preferida superior à profissional declarada');
+  const experienceToAssess = requirements[0] ?? preferredYears[0];
   assess(
-    10,
-    d.seniority === 'UNKNOWN' ? null : senior || d.seniority === 'MID' ? 0 : 1,
-    'Senioridade',
-    'Confirmar senioridade',
+    5,
+    experienceToAssess ? Number(experienceToAssess.min <= p.years) : d.yearsRequired === null ? null : Number(d.yearsRequired <= p.years),
+    'Experiência profissional',
+    'Confirmar experiência mínima',
   );
+  if (d.finalYear === 'no') questions.push('Não admite finalistas. Verificar data de entrada');
   assess(
     5,
     d.finalYear === 'unknown' ? null : Number(d.finalYear === 'yes'),
     'Admite finalistas',
     'Confirmar se aceita finalistas',
   );
-  assess(
-    5,
-    d.yearsRequired === null ? null : Number(d.yearsRequired <= p.years),
-    'Experiência profissional',
-    'Confirmar experiência mínima',
-  );
-  if (d.yearsRequired !== null && d.yearsRequired > p.years)
-    questions.push('Experiência exigida superior à profissional declarada');
-  if (d.yearsRequired !== null && d.yearsRequired >= 4)
-    exclusions.push('Exige quatro ou mais anos de experiência profissional');
-  if (d.finalYear === 'no') questions.push('Não admite finalistas. Verificar data de entrada');
 
   if (d.hours === 'rotating') exclusions.push('Turnos rotativos obrigatórios');
   if (d.hours === 'night') exclusions.push('Trabalho noturno obrigatório');
@@ -133,16 +155,25 @@ export function evaluate(d: Details, p: Preferences, evidence?: CandidateMatchin
   const score = exclusions.length || !d.role || coverage < 60 ? null : Math.round((points * 100) / coverage);
   if (!exclusions.length && score === null)
     questions.unshift('Sem pontuação até conhecer a função e pelo menos 60% dos critérios');
+  const eligibility = exclusions.length
+    ? 'excluded'
+    : stretchExperience
+      ? 'stretch'
+      : d.role === null || d.seniority === 'UNKNOWN'
+        ? 'unknown'
+        : 'eligible';
   const status = exclusions.length
     ? 'excluded'
-    : score === null
-      ? 'incomplete'
-      : questions.length
-        ? 'review_required'
-        : score >= 85
-          ? 'recommended'
-          : score >= 65
-            ? 'good_match'
-            : 'not_recommended';
-  return { score, coverage, status, reasons, questions, exclusions };
+    : stretchExperience
+      ? 'stretch'
+      : score === null
+        ? 'incomplete'
+        : questions.length
+          ? 'review_required'
+          : score >= 85
+            ? 'recommended'
+            : score >= 65
+              ? 'good_match'
+              : 'not_recommended';
+  return { score, coverage, technicalRelevance, technicalCoverage, eligibility, status, reasons, questions, exclusions };
 }

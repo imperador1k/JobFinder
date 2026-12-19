@@ -52,12 +52,49 @@ test('remote eligibility matters more than office district', () => {
   expect(check({ portugal: 'unknown' }).status).toBe('review_required');
 });
 test('professional years are independent of skills', () => {
-  expect(check({ yearsRequired: 1 }).status).toBe('review_required');
+  expect(check({ yearsRequired: 1 }).status).toBe('stretch');
   expect(check({ yearsRequired: 1 }).score).toBe(95);
 });
 test('four or more required professional years are excluded', () => {
   expect(check({ yearsRequired: 4 })).toMatchObject({ score: null, status: 'excluded' });
-  expect(check({ yearsRequired: 3 }).status).toBe('review_required');
+  expect(check({ yearsRequired: 3 }).status).toBe('stretch');
+});
+test('PagerDuty-style mandatory requirements exclude despite low evidence and missing salary', () => {
+  const result = evaluate(
+    {
+      ...emptyDetails,
+      role: 'SYSTEMS_ADMINISTRATION',
+      seniority: 'ENGINEER_II',
+      experienceRequirements: [
+        { area: 'IT_SUPPORT', min: 5, max: null, requirement: 'REQUIRED' },
+        { area: 'SYSTEMS_ADMINISTRATION', min: 3, max: 5, requirement: 'REQUIRED' },
+      ],
+    },
+    defaults,
+  );
+  expect(result).toMatchObject({ status: 'excluded', eligibility: 'excluded', score: null });
+  expect(result.exclusions).toContain('Exige quatro ou mais anos de experiência profissional');
+});
+test('preferred four-year experience is not a hard exclusion', () => {
+  expect(check({
+    experienceRequirements: [{ area: 'IT_SUPPORT', min: 5, max: null, requirement: 'PREFERRED' }],
+  })).not.toMatchObject({ status: 'excluded' });
+});
+test('approved project skills contribute technical evidence but not professional years', () => {
+  const evidence = {
+    skills: ['LINUX'],
+    professionalSkills: [],
+    projectSkills: ['LINUX'],
+    education: [],
+    languages: [],
+  };
+  const result = evaluate(
+    { ...ideal, skills: ['LINUX'], yearsRequired: 1, experienceRequirements: [] },
+    defaults,
+    evidence,
+  );
+  expect(result.technicalRelevance).toBe(88);
+  expect(result.status).toBe('stretch');
 });
 test('an internship cannot be recommended without pay confirmation', () => {
   expect(check({ contract: 'professional_internship', paid: 'unknown' }).status).toBe('review_required');

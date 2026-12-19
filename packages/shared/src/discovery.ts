@@ -9,6 +9,8 @@ import {
   SENIORITIES,
   WORK_MODELS,
   CONTRACTS,
+  EXPERIENCE_AREAS,
+  EXPERIENCE_REQUIREMENT_LEVELS,
 } from './taxonomy.ts';
 
 export const smartBoards = [
@@ -155,6 +157,17 @@ export const detailsSchema = z.strictObject({
   end: time.nullable(),
   period: z.enum(periods),
   yearsRequired: z.int().min(0).max(30).nullable(),
+  experienceRequirements: z
+    .array(
+      z.strictObject({
+        area: z.enum(EXPERIENCE_AREAS),
+        min: z.int().min(0).max(30),
+        max: z.int().min(0).max(30).nullable(),
+        requirement: z.enum(EXPERIENCE_REQUIREMENT_LEVELS),
+      }).refine(({ min, max }) => max === null || max >= min),
+    )
+    .max(20)
+    .default([]),
   finalYear: z.enum(answers),
 });
 export type Details = z.infer<typeof detailsSchema>;
@@ -173,12 +186,23 @@ export const emptyDetails: Details = {
   end: null,
   period: 'unknown',
   yearsRequired: null,
+  experienceRequirements: [],
   finalYear: 'unknown',
 };
 export type Match = {
   score: number | null;
   coverage: number;
-  status: 'excluded' | 'incomplete' | 'review_required' | 'recommended' | 'good_match' | 'not_recommended';
+  technicalRelevance: number | null;
+  technicalCoverage: number;
+  eligibility: 'eligible' | 'stretch' | 'excluded' | 'unknown';
+  status:
+    | 'excluded'
+    | 'incomplete'
+    | 'review_required'
+    | 'recommended'
+    | 'good_match'
+    | 'stretch'
+    | 'not_recommended';
   reasons: string[];
   questions: string[];
   exclusions: string[];
@@ -203,6 +227,17 @@ export type Opportunity = Reference & {
   published: number | null;
   verifiedAt?: number | null;
   closedAt?: number | null;
+  analysis?: {
+    status: 'pending' | 'processing' | 'analysed' | 'partial' | 'failed' | 'unavailable' | 'retry_scheduled' | 'manual_review';
+    lastAttemptAt: number | null;
+    lastSuccessAt: number | null;
+    attemptCount: number;
+    nextRetryAt: number | null;
+    extractorVersion: number;
+    failureReason: string | null;
+    coverage: number | null;
+    manualInformationSupplied: boolean;
+  };
 };
 export type Report = {
   added: number;
@@ -212,15 +247,48 @@ export type Report = {
   successful?: number;
   duplicate?: number;
   durationMs?: number;
+  received?: number;
+  existing?: number;
+  sourcesAttempted?: string[];
+  sourcesSuccessful?: string[];
 };
-export type Inbox = { preferences: Preferences; items: Opportunity[]; report: Report | null };
+export type AnalysisSummary = {
+  pending: number;
+  processing: number;
+  analysed: number;
+  partial: number;
+  failed: number;
+  unavailable: number;
+  retryScheduled: number;
+  manualReview: number;
+};
+export type Inbox = {
+  preferences: Preferences;
+  items: Opportunity[];
+  report: Report | null;
+  analysis: AnalysisSummary;
+  nextDiscoveryAt: number | null;
+};
 
-export function canAnalyse(source: Reference['source']) {
+export function canAnalyseWithAi(source: Reference['source']) {
   return [...smartBoards, ...greenhouse].some((board) => board === source);
+}
+export function canAnalyse(source: Reference['source']) {
+  return canAnalyseWithAi(source) || ashby.some((board) => board === source) || source === 'Jobicy';
 }
 export const hintsSchema = z.strictObject({
   skills: z.array(z.strictObject({ code: z.enum(TECHNOLOGIES), requirement: z.enum(REQUIREMENTS) })),
   experience: z.strictObject({ min: z.int().min(0).max(30), max: z.int().min(0).max(30).nullable() }).nullable(),
+  experienceRequirements: z
+    .array(
+      z.strictObject({
+        area: z.enum(EXPERIENCE_AREAS),
+        min: z.int().min(0).max(30),
+        max: z.int().min(0).max(30).nullable(),
+        requirement: z.enum(EXPERIENCE_REQUIREMENT_LEVELS),
+      }),
+    )
+    .default([]),
   conditions: z.array(z.enum(WORK_REQUIREMENTS)),
   models: z.array(z.enum(WORK_MODELS_IN_TEXT)),
 });

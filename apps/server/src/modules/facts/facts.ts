@@ -1,12 +1,13 @@
 import { z } from 'zod';
 import {
-  AD_LANGUAGES, CERTIFICATIONS, COMPLETENESS, CONTRACTS, CURRENCIES, EDUCATION_LEVELS, EMPLOYMENT_TYPES, LANGUAGE_LEVELS,
-  LANGUAGES, LOCATIONS, REQUIREMENTS, RESPONSIBILITIES, ROLES, SALARY_PERIODS, SALARY_TAXES, SENIORITIES, SOURCES,
-  TECHNOLOGIES, WORK_MODELS, WORK_MODELS_IN_TEXT, WORK_REQUIREMENTS,
+  AD_LANGUAGES, CERTIFICATIONS, COMPLETENESS, CONTRACTS, CURRENCIES, EDUCATION_LEVELS, EMPLOYMENT_TYPES,
+  EXPERIENCE_AREAS, EXPERIENCE_REQUIREMENT_LEVELS, LANGUAGE_LEVELS, LANGUAGES, LOCATIONS, REQUIREMENTS,
+  RESPONSIBILITIES, ROLES, SALARY_PERIODS, SALARY_TAXES, SENIORITIES, SOURCES, TECHNOLOGIES, WORK_MODELS,
+  WORK_MODELS_IN_TEXT, WORK_REQUIREMENTS,
 } from './taxonomy.ts';
 
 /** Changes whenever the extraction changes, so that older facts can be told apart. */
-export const FACTS_VERSION = 1;
+export const FACTS_VERSION = 2;
 
 export const MAX_EXPERIENCE_YEARS = 30;
 export const SALARY_RANGE = { min: 5_000, max: 1_000_000 } as const;
@@ -27,6 +28,15 @@ const years = z.int().min(0).max(MAX_EXPERIENCE_YEARS);
 export const jobFactsSchema = z.strictObject({
   roles: codes(ROLES),
   seniority: z.enum(SENIORITIES),
+  experienceRequirements: ordered(
+    z.strictObject({
+      area: z.enum(EXPERIENCE_AREAS),
+      min: years,
+      max: years.nullable(),
+      requirement: z.enum(EXPERIENCE_REQUIREMENT_LEVELS),
+    }).refine(({ min, max }) => max === null || max >= min, 'The maximum is below the minimum'),
+    ({ area, min, max, requirement }) => `${area}:${String(min).padStart(2, '0')}:${max ?? 'x'}:${requirement}`,
+  ),
   experienceYears: z
     .strictObject({ min: years, max: years.nullable() })
     .refine(({ min, max }) => max === null || max >= min, 'The maximum is below the minimum')
@@ -48,6 +58,7 @@ export type JobFacts = z.infer<typeof jobFactsSchema>;
 export const UNKNOWN_FACTS: JobFacts = Object.freeze({
   roles: [],
   seniority: 'UNKNOWN',
+  experienceRequirements: [],
   experienceYears: null,
   education: [],
   technologies: [],

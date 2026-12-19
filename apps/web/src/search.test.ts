@@ -8,7 +8,17 @@ const item: Opportunity = {
   added: 1,
   published: null,
   state: 'new',
-  match: { score: null, coverage: 0, status: 'incomplete', questions: [], exclusions: [], reasons: [] },
+  match: {
+    score: null,
+    coverage: 0,
+    technicalRelevance: null,
+    technicalCoverage: 0,
+    eligibility: 'unknown',
+    status: 'incomplete',
+    questions: [],
+    exclusions: [],
+    reasons: [],
+  },
 };
 test('preferred functions follow the profile across companies', () => {
   expect(matchesRole('preferred', item, defaults)).toBe(true);

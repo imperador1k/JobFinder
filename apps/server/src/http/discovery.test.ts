@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { smartBoards, boards, defaults, emptyDetails } from '@jobfinder/shared';
 import { readBoard } from '../modules/discovery/boards.ts';
 import { dailyDue, discover, due, inbox, setPreferences } from '../modules/discovery/store.ts';
+import { processAnalysisBatch } from '../modules/discovery/analysis-queue.ts';
 import { createTestApp, ownerHeaders, publicOrigin, type TestApp } from './test-app.ts';
 
 let t: TestApp;
@@ -141,7 +142,7 @@ test('partial failure does not roll back working boards and duplicate runs do no
   expect((await run())?.added).toBe(0);
   expect(JSON.stringify(inbox(t.db)) + t.logs()).not.toContain('private');
 });
-test('automatically enriches only new supported vacancies and never refetches duplicates', async () => {
+test('new supported vacancies queue independent analysis and duplicate imports preserve its result', async () => {
   const lead = {
     source: 'Cloudflare' as const,
     id: '123',
@@ -149,14 +150,27 @@ test('automatically enriches only new supported vacancies and never refetches du
     published: null,
   };
   const analyser = vi.fn(async () => ({
-    skills: [{ code: 'LINUX' as const, requirement: 'REQUIRED' as const }],
-    experience: { min: 2, max: null },
-    conditions: ['SHIFT_WORK' as const],
-    models: ['REMOTE' as const],
+    hints: {
+      skills: [{ code: 'LINUX' as const, requirement: 'REQUIRED' as const }],
+      experience: { min: 2, max: null },
+      experienceRequirements: [],
+      conditions: ['SHIFT_WORK' as const],
+      models: ['REMOTE' as const],
+    },
+    coverage: 80,
+    descriptionComplete: true,
   }));
-  const run = () =>
-    discover(t.db, at, new AbortController().signal, async () => [lead], false, true, analyser);
+  const run = () => discover(t.db, at, new AbortController().signal, async () => [lead]);
   expect((await run())?.added).toBe(1);
+  expect(inbox(t.db).analysis.pending).toBe(1);
+  expect(inbox(t.db).items[0]?.details.skills).toEqual([]);
+  expect((await processAnalysisBatch(
+    t.db,
+    () => at + 1000,
+    new AbortController().signal,
+    1,
+    analyser,
+  )).analysed).toBe(1);
   expect(inbox(t.db).items[0]?.details).toMatchObject({
     skills: ['LINUX'],
     yearsRequired: 2,

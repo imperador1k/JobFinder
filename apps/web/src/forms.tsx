@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   canAnalyse,
+  canAnalyseWithAi,
   hintsSchema,
   type Hints,
   CONTRACTS,
@@ -72,7 +73,28 @@ const labels: Record<string, string> = {
   ENTRY_LEVEL: 'Início de carreira',
   INTERNSHIP: 'Estágio',
   JUNIOR: 'Júnior',
+  GRADUATE: 'Recém-formado',
+  ASSOCIATE: 'Associate',
+  ENGINEER_I: 'Engineer I',
+  LEVEL_1: 'Nível 1',
+  ENGINEER_II: 'Engineer II',
+  LEVEL_2: 'Nível 2',
+  ENGINEER_III: 'Engineer III',
+  LEVEL_3: 'Nível 3',
+  MID: 'Intermédio',
   SENIOR: 'Sénior',
+  STAFF: 'Staff',
+  PRINCIPAL: 'Principal',
+  MANAGER: 'Gestão',
+  DIRECTOR: 'Direção',
+  GENERAL: 'Experiência geral',
+  IT_SUPPORT: 'Suporte de TI',
+  CLOUD: 'Cloud',
+  NETWORKING: 'Redes',
+  SECURITY: 'Segurança',
+  REQUIRED: 'Obrigatória',
+  PREFERRED: 'Preferida',
+  OPTIONAL: 'Opcional',
 };
 export const label = (s: string) => labels[s] ?? s[0] + s.slice(1).toLowerCase().replaceAll('_', ' ');
 
@@ -310,7 +332,7 @@ export function Edit({
           {pending ? 'A ler o anúncio…' : 'Analisar descrição'}
         </button>
       )}
-      {canAnalyse(reference.source) && (
+      {canAnalyseWithAi(reference.source) && (
         <button type="button" className="plain" disabled={aiPending} onClick={analyseAi}>
           {aiPending ? 'A avaliar com IA…' : 'Avaliar com IA'}
         </button>
@@ -364,11 +386,15 @@ export function Edit({
                   : 'mencionada'}
             </label>
           ))}
-          {hints.experience && (
-            <p>
-              Experiência mencionada · {hints.experience.min}
-              {hints.experience.max === null ? '' : '–' + hints.experience.max} ano(s). Confirma se é obrigatória.
-            </p>
+          {hints.experienceRequirements.length > 0 && (
+            <div>
+              {hints.experienceRequirements.map((requirement) => (
+                <p key={`${requirement.area}:${requirement.min}:${requirement.max}:${requirement.requirement}`}>
+                  Experiência {label(requirement.requirement)} · {label(requirement.area)} · {requirement.min}
+                  {requirement.max === null ? '+' : '–' + requirement.max} ano(s)
+                </p>
+              ))}
+            </div>
           )}
           {!!hints.models.length && (
             <p>Regime mencionado · {hints.models.map((m) => label(m.toLowerCase())).join(', ')}</p>
@@ -395,7 +421,17 @@ export function Edit({
             max="30"
             placeholder="Por confirmar"
             value={d.yearsRequired ?? ''}
-            onChange={(e) => set({ ...d, yearsRequired: e.target.value === '' ? null : +e.target.value })}
+            onChange={(e) => {
+              const yearsRequired = e.target.value === '' ? null : +e.target.value;
+              set({
+                ...d,
+                yearsRequired,
+                experienceRequirements:
+                  yearsRequired === null
+                    ? []
+                    : [{ area: 'GENERAL', min: yearsRequired, max: null, requirement: 'REQUIRED' }],
+              });
+            }}
           />
         </label>
         {field('contract', 'Contrato', CONTRACTS, true)}

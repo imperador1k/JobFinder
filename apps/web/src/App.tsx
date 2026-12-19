@@ -14,6 +14,7 @@ const statuses = {
   review_required: 'Informação por confirmar',
   recommended: 'Excelente oportunidade',
   good_match: 'Boa oportunidade',
+  stretch: 'Oportunidade de progressão',
   not_recommended: 'Vale a pena tentar',
 };
 const date = (t: number) =>
@@ -70,7 +71,7 @@ function Landscape() {
 async function request(path = '', method = 'GET', body?: unknown) {
   const res = await fetch('/api/v1/discovery' + path, {
     method,
-    signal: AbortSignal.timeout(25000),
+    signal: AbortSignal.timeout(30000),
     ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
   });
   if (!res.ok)
@@ -84,13 +85,14 @@ async function request(path = '', method = 'GET', body?: unknown) {
 export function App() {
   const [box, setBox] = useState<Inbox>();
   const [tab, select] = useState<State>('new');
-  const [filter, choose] = useState('active');
+  const [filter, choose] = useState('suitable');
   const [role, setRole] = useState('preferred');
   const [query, search] = useState('');
   const [panel, show] = useState<'resume' | 'profile' | 'links' | Opportunity | null>(null);
   const [busy, wait] = useState(false);
   const [notice, tell] = useState('');
   const [error, warn] = useState('');
+  const [showReport, setShowReport] = useState(false);
   const [count, limit] = useState(12);
   useEffect(() => {
     let live = true;
@@ -123,7 +125,7 @@ export function App() {
       if (path === '/links') {
         select('new');
         setRole('all');
-        choose('active');
+        choose('suitable');
         search('');
         limit(12);
       }
@@ -131,7 +133,13 @@ export function App() {
         path === '/links'
           ? result.added + ' novas vagas adicionadas. Ligações repetidas foram ignoradas.'
           : path === '/search'
-            ? result.added + ' novas vagas nesta pesquisa.'
+            ? `${result.added} novas vagas; ${result.existing ?? result.duplicate ?? 0} já existiam.`
+            : path === '/analyse-pending'
+              ? `${result.processed} analisadas; ${result.remaining} ainda pendentes.`
+              : path === '/reanalyse-incomplete'
+                ? `${result.queued} vagas incompletas colocadas na fila.`
+                : path === '/retry-failed'
+                  ? `${result.queued} análises falhadas colocadas novamente na fila.`
             : 'Alterações guardadas.',
       );
       show(null);
@@ -149,6 +157,7 @@ export function App() {
     if (o.match.status === 'excluded') return -100;
     if (o.match.status === 'recommended') return 200 + (o.match.score ?? 0);
     if (o.match.status === 'good_match') return 150 + (o.match.score ?? 0);
+    if (o.match.status === 'stretch') return 125;
     if (o.match.status === 'review_required') return 100;
     if (o.match.status === 'incomplete') return 50;
     if (o.match.status === 'not_recommended') return 10;
@@ -165,17 +174,25 @@ export function App() {
     .filter(
       (o) =>
         o.state === tab &&
-      (filter === 'closed'
-        ? !!o.closedAt
-        : filter !== 'active' || !o.closedAt) &&
-      (filter === 'all' || filter === 'closed' ||
-          (filter === 'pdf'
-            ? !!o.versions?.length
-            : filter === 'today'
-              ? publishedToday(o, Date.now())
-            : filter === 'active'
-              ? o.match.status !== 'excluded'
-              : o.match.status === filter)) &&
+        (filter === 'closed'
+          ? !!o.closedAt
+          : filter !== 'all' && !!o.closedAt
+            ? false
+            : filter === 'pdf'
+              ? !!o.versions?.length
+              : filter === 'today'
+                ? publishedToday(o, Date.now())
+                : filter === 'pending_analysis'
+                  ? ['pending', 'processing', 'retry_scheduled'].includes(o.analysis?.status ?? '')
+                  : filter === 'needs_confirmation'
+                    ? o.match.status === 'review_required' || o.analysis?.status === 'manual_review'
+                    : filter === 'incomplete'
+                      ? o.match.status === 'incomplete' || o.analysis?.status === 'partial'
+                      : filter === 'excluded'
+                        ? o.match.status === 'excluded'
+                        : filter === 'all'
+                          ? true
+                          : ['recommended', 'good_match', 'stretch', 'review_required'].includes(o.match.status)) &&
         matchesRole(role, o, preferences) &&
         matchesQuery(query, o, label),
     )
@@ -235,7 +252,7 @@ export function App() {
                 onClick={() => {
                   select(t);
                   setRole(t === 'new' ? 'preferred' : 'all');
-                  choose(t === 'new' ? 'active' : 'all');
+                  choose(t === 'new' ? 'suitable' : 'all');
                   limit(12);
                   search('');
                 }}
@@ -267,15 +284,49 @@ export function App() {
             {report && (
               <p>
                 Fontes: {report.successful ?? 0}/{report.attempted ?? 0} ·{' '}
-                {report.added} novas · {report.duplicate ?? 0} repetidas
+                {report.added} novas · {report.existing ?? report.duplicate ?? 0} existentes
               </p>
             )}
             {report?.failed.length ? <p className="bad">Falha em {report.failed.join(', ')}</p> : null}
             <p>
+              Descrições · {box?.analysis.analysed ?? 0} completas · {box?.analysis.partial ?? 0} parciais ·{' '}
+              {box?.analysis.pending ?? 0} pendentes · {box?.analysis.retryScheduled ?? 0} a repetir ·{' '}
+              {box?.analysis.failed ?? 0} falhadas ·{' '}
+              {box?.analysis.unavailable ?? 0} indisponíveis
+            </p>
+            <p>
               {box?.preferences.daily
-                ? `Diária às ${box.preferences.dailyTime ?? '07:00'} · Lisboa`
+                ? `Próxima pesquisa · ${box.nextDiscoveryAt ? date(box.nextDiscoveryAt) + ' às ' + new Date(box.nextDiscoveryAt).toLocaleTimeString('pt-PT', { timeZone: 'Europe/Lisbon', hour: '2-digit', minute: '2-digit' }) : box.preferences.dailyTime ?? '07:00'} · Lisboa`
                 : 'Pesquisa manual'}
             </p>
+            <div className="buttons">
+              <button className="plain" disabled={busy || !box?.analysis.pending} onClick={() => act('/analyse-pending', 'POST')}>
+                Analisar vagas pendentes
+              </button>
+              <button className="plain" disabled={busy} onClick={() => act('/reanalyse-incomplete', 'POST')}>
+                Reanalisar incompletas
+              </button>
+              <button className="plain" disabled={busy || !box?.analysis.failed} onClick={() => act('/retry-failed', 'POST')}>
+                Repetir falhadas
+              </button>
+              <button className="plain" aria-expanded={showReport} onClick={() => setShowReport(!showReport)}>
+                {showReport ? 'Ocultar relatório' : 'Ver relatório'}
+              </button>
+            </div>
+            {showReport && (
+              <div className="analysisReport">
+                <p>Recebidas: {report?.received ?? 0} · Novas: {report?.added ?? 0} · Já existentes: {report?.existing ?? 0}</p>
+                <p>Fontes tentadas: {report?.sourcesAttempted?.join(', ') || 'Ainda sem pesquisa'}</p>
+                <p>Fontes com sucesso: {report?.sourcesSuccessful?.join(', ') || '—'}</p>
+                <p>
+                  Fila: {box?.analysis.pending} pendentes · {box?.analysis.processing} em análise ·{' '}
+                  {box?.analysis.retryScheduled} a repetir · {box?.analysis.analysed} analisadas ·{' '}
+                  {box?.analysis.partial} parciais ·{' '}
+                  {box?.analysis.failed} falhadas · {box?.analysis.unavailable} indisponíveis ·{' '}
+                  {box?.analysis.manualReview} confirmação manual
+                </p>
+              </div>
+            )}
           </section>
           <section>
             <small>PROCURAR NOS PORTAIS</small>
@@ -341,11 +392,15 @@ export function App() {
                 limit(12);
               }}
             >
-              <option value="active">Sem excluídas</option>
+              <option value="suitable">Recomendadas e por confirmar</option>
               <option value="all">Todas</option>
               <option value="today">Publicadas hoje</option>
               <option value="closed">Encerradas</option>
               <option value="pdf">Com CV guardado</option>
+              <option value="pending_analysis">Análise pendente</option>
+              <option value="needs_confirmation">Precisa de confirmação</option>
+              <option value="incomplete">Incompletas</option>
+              <option value="excluded">Excluídas</option>
               {Object.entries(statuses).map(([v, n]) => (
                 <option key={v} value={v}>
                   {n}
@@ -416,7 +471,20 @@ export function App() {
                     </p>
                     {m.score !== null && (
                       <p>
-                        <b>{m.score}/100</b> de compatibilidade · {m.coverage}% de cobertura
+                        <b>{m.score}/100</b> de adequação observada · {m.coverage}% de critérios conhecidos
+                      </p>
+                    )}
+                    {m.technicalRelevance !== null && (
+                      <p>
+                        Relevância técnica {m.technicalRelevance}/100 · {m.technicalCoverage}% dos sinais técnicos disponíveis ·{' '}
+                        {m.eligibility === 'stretch' ? 'progressão' : m.eligibility === 'eligible' ? 'elegibilidade sem exclusão' : m.eligibility}
+                      </p>
+                    )}
+                    {o.analysis && (
+                      <p>
+                        Análise: {o.analysis.status}
+                        {o.analysis.lastSuccessAt ? ` · atualizada ${date(o.analysis.lastSuccessAt)}` : ''}
+                        {o.analysis.failureReason ? ` · ${o.analysis.failureReason}` : ''}
                       </p>
                     )}
                     {m.exclusions.length > 0 && <p className="bad">{m.exclusions.join(' · ')}</p>}

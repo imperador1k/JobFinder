@@ -2,6 +2,7 @@ import { analyse, readDescription } from '../modules/discovery/analyse.ts';
 import {
   link,
   canAnalyse,
+  canAnalyseWithAi,
   detailsSchema,
   emptyDetails,
   preferencesSchema,
@@ -17,8 +18,13 @@ import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { writeTransaction, type Database } from '../database/client.ts';
-import { opportunities } from '../database/schema.ts';
+import { opportunities, opportunityAnalyses } from '../database/schema.ts';
 import { discover, inbox, insert, keyOf, setPreferences } from '../modules/discovery/store.ts';
+import {
+  manualAnalysisFields,
+  processAnalysisBatch,
+  scheduleReanalysis,
+} from '../modules/discovery/analysis-queue.ts';
 import { sendError } from './send-error.ts';
 
 const change = z
@@ -38,13 +44,27 @@ export function registerDiscovery(app: FastifyInstance, db: Database, now: () =>
     } catch {
       candidate = undefined;
     }
-    return inbox(db, candidate);
+    return inbox(db, candidate, now().getTime());
   });
   app.post(root + '/search', async (_req, reply) => {
-    const report = await discover(db, now().getTime(), AbortSignal.timeout(20000), undefined, false, true);
+    const report = await discover(db, now().getTime(), AbortSignal.timeout(20000));
     if (!report) return sendError(reply, 409, 'invalid_request', 'Pesquisa em curso.');
     return report;
   });
+  app.post(root + '/analyse-pending', async (req, reply) => {
+    try {
+      return await processAnalysisBatch(db, () => now().getTime(), AbortSignal.timeout(20000));
+    } catch (error) {
+      req.log.error({ err: error }, 'Analysis batch failed');
+      return sendError(reply, 500, 'internal_error', 'Não foi possível processar a fila de análise.');
+    }
+  });
+  app.post(root + '/reanalyse-incomplete', async () => ({
+    queued: scheduleReanalysis(db, 'incomplete', now().getTime()),
+  }));
+  app.post(root + '/retry-failed', async () => ({
+    queued: scheduleReanalysis(db, 'failed', now().getTime()),
+  }));
   app.post(root + '/analyse', async (req, reply) => {
     const ref = referenceSchema.safeParse(req.body);
     if (!ref.success || !canAnalyse(ref.data.source))
@@ -68,7 +88,7 @@ export function registerDiscovery(app: FastifyInstance, db: Database, now: () =>
   });
   app.post(root + '/analyse-ai', async (req, reply) => {
     const ref = referenceSchema.safeParse(req.body);
-    if (!ref.success || !canAnalyse(ref.data.source))
+    if (!ref.success || !canAnalyseWithAi(ref.data.source))
       return sendError(reply, 400, 'invalid_request', 'Fonte não suportada.');
     const exists = db.orm
       .select({ key: opportunities.key })
@@ -133,18 +153,37 @@ export function registerDiscovery(app: FastifyInstance, db: Database, now: () =>
     const input = change.safeParse(req.body);
     if (!input.success) return sendError(reply, 400, 'invalid_request', 'Verifica os dados da vaga.');
     const { ref, details, state, closed } = input.data;
-    const updated = writeTransaction(db, () =>
-      db.orm
-        .update(opportunities)
-        .set({
-          state,
-          details: details ? JSON.stringify(details) : undefined,
-          closedAt: closed === true ? now().getTime() : closed === false ? null : undefined,
-        })
-        .where(eq(opportunities.key, keyOf(ref)))
-        .run(),
-    );
-    if (!updated.changes) return sendError(reply, 404, 'not_found', 'Vaga desconhecida.');
+    const updated = writeTransaction(db, () => {
+      const current = db.orm.select().from(opportunities).where(eq(opportunities.key, keyOf(ref))).get();
+      if (!current) return false;
+      const set: Partial<typeof opportunities.$inferInsert> = {
+        state,
+        details: details ? JSON.stringify(details) : undefined,
+        closedAt: closed === true ? now().getTime() : closed === false ? null : undefined,
+      };
+      db.orm.update(opportunities).set(set).where(eq(opportunities.key, keyOf(ref))).run();
+      if (details) {
+        const previous = detailsSchema.parse(JSON.parse(current.details));
+        const changed = manualAnalysisFields(previous, details);
+        if (changed.length) {
+          const queue = db.orm
+            .select()
+            .from(opportunityAnalyses)
+            .where(eq(opportunityAnalyses.opportunityKey, keyOf(ref)))
+            .get();
+          if (queue) {
+            const manualFields = [...new Set([...queue.manualFields, ...changed])].sort();
+            db.orm.update(opportunityAnalyses).set({
+              manualFields,
+              manualInformation: manualFields.length > 0,
+              updatedAt: now().getTime(),
+            }).where(eq(opportunityAnalyses.opportunityKey, keyOf(ref))).run();
+          }
+        }
+      }
+      return true;
+    });
+    if (!updated) return sendError(reply, 404, 'not_found', 'Vaga desconhecida.');
     return { ok: true };
   });
 }

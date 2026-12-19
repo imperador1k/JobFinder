@@ -87,7 +87,7 @@ Automatic backup assets are available in `deploy/`. They are templates and are n
 
 Automatic discovery uses titles for role and technology matching. In **Editar condições**, **Analisar descrição** fetches a single existing SmartRecruiters or Greenhouse posting from its public API. Only controlled terms and numeric experience ranges return to the browser. Confirm suggestions before saving. No Groq request is involved. Source descriptions, company names from the aggregator and raw responses are discarded. Unknown conditions require manual review. A failed board does not block the others. Open the source listing to confirm it is still active. On networks with HTTPS_PROXY, Node 24 may require NODE_USE_ENV_PROXY=1.
 
-New SmartRecruiters and Greenhouse opportunities are also enriched automatically during manual and daily searches. The worker/HTTP search analyses at most 12 unique new board postings per run. It merges only controlled technology, experience, work-condition and work-model codes. Existing opportunities are never downloaded again, and the worker never overwrites manual corrections or application state.
+The worker maintains a persistent analysis queue for supported SmartRecruiters, Greenhouse, public Ashby and Jobicy opportunities. It backfills existing jobs and processes small batches independently of daily discovery, retrying temporary provider failures with bounded delays. The dashboard reports pending, completed, partial, failed and unavailable analyses. Only controlled technology, experience, work-condition and work-model codes are stored; source descriptions and responses are discarded. Manual corrections and application state are preserved. Keep the worker running until the backlog is clear.
 
 ## Returning to an application
 

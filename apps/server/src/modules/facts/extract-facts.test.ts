@@ -29,6 +29,9 @@ test('reads a complete Portuguese advertisement', () => {
   expect(extract('Técnico de Suporte Linux Júnior (m/f)', portugueseAd)).toEqual({
     roles: ['LINUX_ADMINISTRATION', 'TECHNICAL_SUPPORT'],
     seniority: 'JUNIOR',
+    experienceRequirements: [
+      { area: 'IT_SUPPORT', min: 1, max: null, requirement: 'REQUIRED' },
+    ],
     experienceYears: { min: 1, max: null },
     education: [{ code: 'BACHELOR', requirement: 'REQUIRED' }, { code: 'VOCATIONAL', requirement: 'REQUIRED' }],
     technologies: [
@@ -60,6 +63,9 @@ test('reads a complete English advertisement', () => {
   expect(extract('Junior Linux System Administrator', ad)).toMatchObject({
     roles: ['LINUX_ADMINISTRATION', 'SYSTEMS_ADMINISTRATION'],
     seniority: 'JUNIOR',
+    experienceRequirements: [
+      { area: 'GENERAL', min: 2, max: null, requirement: 'REQUIRED' },
+    ],
     experienceYears: { min: 2, max: null },
     technologies: [
       { code: 'BASH', requirement: 'MENTIONED' },
@@ -77,6 +83,45 @@ test('reads a complete English advertisement', () => {
     workModelsInText: ['REMOTE'],
     adLanguage: 'ENGLISH',
   });
+});
+
+test.each([
+  ['5+ years of experience', 5, null, 'REQUIRED'],
+  ['3-5+ years of experience', 3, 5, 'REQUIRED'],
+  ['At least four years of experience', 4, null, 'REQUIRED'],
+  ['Minimum of 4 years experience', 4, null, 'REQUIRED'],
+  ['2+ years in a similar role', 2, null, 'REQUIRED'],
+  ['1-2 years of experience preferred', 1, 2, 'PREFERRED'],
+  ['3 years of experience would be a plus', 3, null, 'PREFERRED'],
+  ['No previous experience required', 0, null, 'OPTIONAL'],
+  ['Recent graduates welcome', 0, null, 'OPTIONAL'],
+  ['4 ou mais anos de experiencia', 4, null, 'REQUIRED'],
+  ['Experiencia minima de 3 anos', 3, null, 'REQUIRED'],
+  ['Entre 2 e 5 anos de experiencia', 2, 5, 'REQUIRED'],
+  ['Experiencia valorizada, mas nao obrigatoria', 0, null, 'OPTIONAL'],
+  ['Sem experiencia profissional necessaria', 0, null, 'OPTIONAL'],
+])('classifies experience requirement %j', (text, min, max, requirement) => {
+  const [facts] = [extract('IT Support', 'Requirements:\n' + text)];
+  expect(facts.experienceRequirements).toContainEqual(
+    expect.objectContaining({ min, max, requirement }),
+  );
+});
+
+test('preferred years never become a hard requirement and separate work areas are retained', () => {
+  const facts = extract(
+    'System Engineer II',
+    'Requirements:\n5+ years of experience in an IT support environment; 3-5+ years of experience in systems administration.',
+  );
+  expect(facts).toMatchObject({
+    seniority: 'ENGINEER_II',
+    experienceRequirements: [
+      { area: 'IT_SUPPORT', min: 5, max: null, requirement: 'REQUIRED' },
+      { area: 'SYSTEMS_ADMINISTRATION', min: 3, max: 5, requirement: 'REQUIRED' },
+    ],
+    experienceYears: null,
+  });
+  const preferred = extract('Support Engineer', 'Nice to have:\n5+ years of experience in IT support.');
+  expect(preferred.experienceRequirements[0]?.requirement).toBe('PREFERRED');
 });
 
 describe('unknown words', () => {
@@ -106,6 +151,23 @@ describe('ambiguous wording', () => {
 
   test('a level mentioned only in the text is not used', () => {
     expect(extract('Developer', 'Vais trabalhar com engenheiros seniores e com um tech lead.').seniority).toBe('UNKNOWN');
+  });
+
+  test.each([
+    ['Engineer I', 'ENGINEER_I'],
+    ['Engineer III', 'ENGINEER_III'],
+    ['Level 1 Support', 'LEVEL_1'],
+    ['L2 Support Engineer', 'LEVEL_2'],
+    ['L3 Systems Engineer', 'LEVEL_3'],
+    ['Associate Engineer', 'ASSOCIATE'],
+    ['Graduate Systems Engineer', 'GRADUATE'],
+    ['Staff Engineer', 'STAFF'],
+    ['Principal Engineer', 'PRINCIPAL'],
+    ['IT Manager', 'MANAGER'],
+    ['IT Director', 'DIRECTOR'],
+  ])('classifies title level %s without inferring it from colleagues', (title, expected) => {
+    expect(extract(title).seniority).toBe(expected);
+    expect(extract('Systems Engineer', `${title} colleagues will help you.`).seniority).toBe('UNKNOWN');
   });
 
   test('different amounts of experience give no amount', () => {

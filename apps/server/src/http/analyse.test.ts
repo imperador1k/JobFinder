@@ -74,6 +74,7 @@ test('merges only fixed hints into a new vacancy and preserves explicit title fa
         { code: 'DOCKER', requirement: 'PREFERRED' },
       ],
       experience: { min: 2, max: null },
+      experienceRequirements: [],
       conditions: ['SHIFT_WORK'],
       models: ['REMOTE'],
     },

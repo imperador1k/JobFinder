@@ -182,7 +182,7 @@ describe('the database holds only allowed values', () => {
     /^(?:internal: see the log|interrupted)$/,
   ];
   /** The names the facts object uses for its own fields. */
-  const FACT_KEYS = new Set(['roles', 'seniority', 'experienceYears', 'min', 'max', 'education', 'technologies', 'certifications', 'languages', 'responsibilities', 'workRequirements', 'workModelsInText', 'adLanguage', 'code', 'requirement', 'level']);
+  const FACT_KEYS = new Set(['roles', 'seniority', 'experienceRequirements', 'area', 'experienceYears', 'min', 'max', 'education', 'technologies', 'certifications', 'languages', 'responsibilities', 'workRequirements', 'workModelsInText', 'adLanguage', 'code', 'requirement', 'level']);
 
   /** Strings in a JSON value, with the names of object fields, which must be the code's own. */
   function stringsIn(value: unknown, strings: string[], keys: string[]): void {
@@ -255,7 +255,8 @@ describe('the database holds only allowed values', () => {
     ]);
     const tables = db.sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").pluck().all();
     expect(tables).toEqual([
-      '__drizzle_migrations', 'cv_versions', 'discovery_settings', 'job_listings', 'jobs', 'opportunities', 'process_heartbeats', 'source_syncs',
+      '__drizzle_migrations', 'analysis_queue_settings', 'cv_versions', 'discovery_settings', 'job_listings', 'jobs',
+      'opportunities', 'opportunity_analyses', 'process_heartbeats', 'source_syncs',
     ]);
   });
 

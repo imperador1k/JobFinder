@@ -1,6 +1,5 @@
 import {
   boards,
-  canAnalyse,
   deriveCandidateMatchingEvidence,
   type CandidateProfile,
   link,
@@ -19,10 +18,10 @@ import {
 import { desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { writeTransaction, type Database } from '../../database/client.ts';
-import { discoverySettings as settings, cvVersions, opportunities } from '../../database/schema.ts';
+import { discoverySettings as settings, cvVersions, opportunities, opportunityAnalyses } from '../../database/schema.ts';
 import { evaluate } from './match.ts';
 import { fetchBoard, type Lead } from './boards.ts';
-import { analyse, mergeHints } from './analyse.ts';
+import { analysisSummary, enqueueAnalysis } from './analysis-queue.ts';
 
 export const keyOf = ({ source, id }: Reference) => source + ':' + id;
 const config = (db: Database) => db.orm.select().from(settings).get();
@@ -34,14 +33,46 @@ const reportSchema = z.strictObject({
   successful: z.int().nonnegative().optional(),
   duplicate: z.int().nonnegative().optional(),
   durationMs: z.int().nonnegative().optional(),
+  received: z.int().nonnegative().optional(),
+  existing: z.int().nonnegative().optional(),
+  sourcesAttempted: z.array(z.string()).optional(),
+  sourcesSuccessful: z.array(z.string()).optional(),
 });
 function preferences(json?: string | null): Preferences {
   return json ? preferencesSchema.parse(JSON.parse(json)) : defaults;
 }
-export function inbox(db: Database, candidate?: CandidateProfile): Inbox {
+function nextDailyAt(now: number, dailyTime: string): number {
+  const parts = lisbon.formatToParts(now);
+  const value = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((part) => part.type === type)?.value ?? 0);
+  const [hour, minute] = dailyTime.split(':').map(Number);
+  const offsetDays = value('hour') * 60 + value('minute') >= hour! * 60 + minute! ? 1 : 0;
+  const target = new Date(Date.UTC(value('year'), value('month') - 1, value('day') + offsetDays, hour!, minute!));
+  const localTarget = Date.UTC(target.getUTCFullYear(), target.getUTCMonth(), target.getUTCDate(), hour!, minute!);
+  let timestamp = localTarget;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const observed = lisbon.formatToParts(timestamp);
+    const observedValue = (type: Intl.DateTimeFormatPartTypes) =>
+      Number(observed.find((part) => part.type === type)?.value ?? 0);
+    timestamp +=
+      localTarget -
+      Date.UTC(
+        observedValue('year'),
+        observedValue('month') - 1,
+        observedValue('day'),
+        observedValue('hour'),
+        observedValue('minute'),
+      );
+  }
+  return timestamp;
+}
+
+export function inbox(db: Database, candidate?: CandidateProfile, now = Date.now()): Inbox {
   const cfg = config(db);
   const p = preferences(cfg?.preferences);
   const evidence = candidate ? deriveCandidateMatchingEvidence(candidate) : undefined;
+  const analysisRows = new Map(
+    db.orm.select().from(opportunityAnalyses).all().map((row) => [row.opportunityKey, row]),
+  );
   const history = new Map<string, CvVersion[]>();
   const {
     id: versionId,
@@ -84,9 +115,28 @@ export function inbox(db: Database, candidate?: CandidateProfile): Inbox {
         verifiedAt: row.verifiedAt,
         closedAt: row.closedAt,
         match: evaluate(details, p, evidence),
+        analysis: analysisRows.has(row.key)
+          ? {
+              status: analysisRows.get(row.key)!.status,
+              lastAttemptAt: analysisRows.get(row.key)!.lastAnalysisAt,
+              lastSuccessAt: analysisRows.get(row.key)!.lastSuccessAt,
+              attemptCount: analysisRows.get(row.key)!.attemptCount,
+              nextRetryAt: analysisRows.get(row.key)!.nextRetryAt,
+              extractorVersion: analysisRows.get(row.key)!.extractorVersion,
+              failureReason: analysisRows.get(row.key)!.failureReason,
+              coverage: analysisRows.get(row.key)!.coverage,
+              manualInformationSupplied: analysisRows.get(row.key)!.manualInformation,
+            }
+          : undefined,
       };
     });
-  return { preferences: p, items, report: cfg?.report ? reportSchema.parse(JSON.parse(cfg.report)) : null };
+  return {
+    preferences: p,
+    items,
+    report: cfg?.report ? reportSchema.parse(JSON.parse(cfg.report)) : null,
+    analysis: analysisSummary(db),
+    nextDiscoveryAt: p.daily ? nextDailyAt(now, p.dailyTime ?? '07:00') : null,
+  };
 }
 export function setPreferences(db: Database, p: Preferences) {
   const preferences = JSON.stringify(preferencesSchema.parse(p));
@@ -121,6 +171,7 @@ export function insert(db: Database, leads: Lead[], added: number) {
       })
       .onConflictDoNothing()
       .run().changes;
+    enqueueAnalysis(db, ref, added);
     total += inserted;
     if (!inserted)
       db.orm
@@ -179,8 +230,6 @@ export async function discover(
   signal: AbortSignal,
   load = fetchBoard,
   daily = false,
-  enrich = false,
-  analyseLead = analyse,
 ): Promise<Report | null> {
   const startedAt = Date.now();
   const lease = now + 60000;
@@ -200,36 +249,15 @@ export async function discover(
     const results = await Promise.allSettled(active.map((b) => load(b, signal)));
     signal.throwIfAborted();
     const rows = results.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
-    if (enrich) {
-      const unique = new Map(rows.map((lead) => [keyOf(lead), lead]));
-      const candidates = [...unique.values()].filter((lead) => canAnalyse(lead.source)).slice(0, 12);
-      const enriched = await Promise.all(
-        candidates.map(async (lead) => {
-          const exists = db.orm
-            .select({ key: opportunities.key })
-            .from(opportunities)
-            .where(eq(opportunities.key, keyOf(lead)))
-            .get();
-          if (exists) return lead;
-          try {
-            const hints = await analyseLead({ source: lead.source, id: lead.id });
-            return { ...lead, details: mergeHints(lead.details, hints) };
-          } catch {
-            return lead;
-          }
-        }),
-      );
-      const enrichedKeys = new Set(enriched.map(keyOf));
-      const remaining = rows.filter((lead) => !enrichedKeys.has(keyOf(lead)));
-      rows.splice(0, rows.length, ...remaining, ...enriched);
-    }
     const failed = active.filter((_, i) => results[i]?.status === 'rejected');
     return writeTransaction(db, () => {
       if (config(db)?.leaseUntil !== lease) return null;
-      const duplicate = rows.filter((lead) =>
+      const unique = [...new Map(rows.map((lead) => [keyOf(lead), lead])).values()];
+      const existing = unique.filter((lead) =>
         db.orm.select({ key: opportunities.key }).from(opportunities).where(eq(opportunities.key, keyOf(lead))).get(),
       ).length;
-      const added = insert(db, rows, now);
+      const duplicate = rows.length - unique.length + existing;
+      const added = insert(db, unique, now);
       const report = {
         at: now,
         attempted: active.length,
@@ -238,6 +266,10 @@ export async function discover(
         duplicate,
         failed,
         durationMs: Math.max(0, Date.now() - startedAt),
+        received: rows.length,
+        existing,
+        sourcesAttempted: active,
+        sourcesSuccessful: active.filter((_, i) => results[i]?.status === 'fulfilled'),
       };
       db.orm
         .update(settings)
