@@ -117,6 +117,11 @@ a:hover {
 .hero > div {
   position: relative;
 }
+.dailySummary {
+  color: #244941;
+  margin: -10px 0 18px;
+  font-weight: 650;
+}
 h1 {
   font-size: clamp(30px, 4vw, 48px);
   letter-spacing: -0.05em;
@@ -402,6 +407,18 @@ input[type='checkbox'] {
   }
   .top {
     align-items: flex-start;
+  }
+  .top {
+    flex-direction: column;
+  }
+  .card .buttons {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .card .buttons a,
+  .card .buttons button,
+  .card .buttons select {
+    width: 100%;
   }
   dl {
     gap: 12px;

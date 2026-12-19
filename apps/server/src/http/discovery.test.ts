@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { smartBoards, boards, defaults, emptyDetails } from '@jobfinder/shared';
 import { readBoard } from '../modules/discovery/boards.ts';
 import { dailyDue, discover, due, inbox, setPreferences } from '../modules/discovery/store.ts';
@@ -60,6 +60,28 @@ test('deduplicates across imports and preserves feedback and preferences', async
     preferences: { commute: 60 },
   });
 });
+test('manual closed state preserves history and can be reopened', async () => {
+  await add();
+  const mark = await t.app.inject({
+    method: 'PATCH',
+    url: url + '/item',
+    headers,
+    payload: { ref, closed: true },
+  });
+  expect(mark.statusCode).toBe(200);
+  expect(inbox(t.db).items[0]?.closedAt).toEqual(Date.parse('2026-12-10T07:00:00.000Z'));
+  expect(
+    (
+      await t.app.inject({
+        method: 'PATCH',
+        url: url + '/item',
+        headers,
+        payload: { ref, closed: false },
+      })
+    ).statusCode,
+  ).toBe(200);
+  expect(inbox(t.db).items[0]?.closedAt).toBeNull();
+});
 test('rejects unknown fields and invalid preferences without echoing input', async () => {
   const secret = 'private@example.org';
   for (const payload of [[{ ...ref, title: secret }], [{ ...ref, id: secret }], [{ ...ref, source: 'itjobs' }]]) {
@@ -109,13 +131,46 @@ test('partial failure does not roll back working boards and duplicate runs do no
   const run = () => discover(t.db, at, signal, load);
   const first = run();
   expect(await run()).toBeNull();
-  expect(await first).toEqual({ added: smartBoards.length - 1, failed: ['Devoteam'], at });
+  expect(await first).toMatchObject({
+    added: smartBoards.length - 1,
+    failed: ['Devoteam'],
+    at,
+    attempted: boards.length,
+    successful: boards.length - 1,
+  });
   expect((await run())?.added).toBe(0);
   expect(JSON.stringify(inbox(t.db)) + t.logs()).not.toContain('private');
+});
+test('automatically enriches only new supported vacancies and never refetches duplicates', async () => {
+  const lead = {
+    source: 'Cloudflare' as const,
+    id: '123',
+    details: { ...emptyDetails, role: 'SOFTWARE_DEVELOPMENT' as const },
+    published: null,
+  };
+  const analyser = vi.fn(async () => ({
+    skills: [{ code: 'LINUX' as const, requirement: 'REQUIRED' as const }],
+    experience: { min: 2, max: null },
+    conditions: ['SHIFT_WORK' as const],
+    models: ['REMOTE' as const],
+  }));
+  const run = () =>
+    discover(t.db, at, new AbortController().signal, async () => [lead], false, true, analyser);
+  expect((await run())?.added).toBe(1);
+  expect(inbox(t.db).items[0]?.details).toMatchObject({
+    skills: ['LINUX'],
+    yearsRequired: 2,
+    hours: 'rotating',
+  });
+  expect(analyser).toHaveBeenCalledTimes(1);
+  expect((await run())?.added).toBe(0);
+  expect(analyser).toHaveBeenCalledTimes(1);
 });
 test('daily search is opt-in, respects Lisbon DST and catches up once', async () => {
   expect(due(Date.parse('2026-07-07T06:00:00Z'))).toBe(true);
   expect(due(Date.parse('2026-12-07T06:59:59Z'))).toBe(false);
+  expect(due(Date.parse('2026-12-07T07:00:00Z'), undefined, '08:00')).toBe(false);
+  expect(due(Date.parse('2026-12-07T07:00:00Z'), undefined, '07:00')).toBe(true);
   expect(dailyDue(t.db, at)).toBe(false);
   setPreferences(t.db, { ...defaults, daily: true });
   expect(dailyDue(t.db, at)).toBe(true);

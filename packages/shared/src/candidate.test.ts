@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import {
   PROFILE_VERSION,
   candidateProfileSchema,
+  deriveCandidateMatchingEvidence,
   legacyToCandidate,
   normalizeHandle,
   parseProfile,
@@ -91,6 +92,17 @@ test('accepts strict version 2 profiles and rejects unknown or duplicate data', 
       skills: [{ ...candidate.skills[0], projectIds: ['missing'] }],
     }).success,
   ).toBe(false);
+});
+
+test('derives matching evidence without treating project skills as professional experience', () => {
+  const parsed = candidateProfileSchema.parse({
+    ...candidate,
+    skills: [{ ...candidate.skills[0], professionalUse: false, includeInMatching: true, tags: ['LINUX'] }],
+  });
+  const evidence = deriveCandidateMatchingEvidence(parsed);
+  expect(evidence.skills).toContain('LINUX');
+  expect(evidence.professionalSkills).not.toContain('LINUX');
+  expect(evidence.projectSkills).toContain('LINUX');
 });
 
 test('migrates legacy profiles without inventing facts', () => {

@@ -37,3 +37,38 @@ test('retains a vacancy with an empty employment object as unknown', async () =>
   );
   expect((await run())[0]?.details.workload).toBe('unknown');
 });
+test('retries bounded transient provider failures', async () => {
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(new Response('', { status: 429 }))
+    .mockResolvedValueOnce(Response.json({ offset: 0, totalFound: 1, content: [row] }));
+  vi.stubGlobal('fetch', request);
+  expect((await run())[0]?.id).toBe('123');
+  expect(request).toHaveBeenCalledTimes(2);
+});
+test('uses the official Talkdesk Greenhouse and EverAI Ashby endpoints', async () => {
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ jobs: [] }))
+    .mockResolvedValueOnce(
+      Response.json({
+        jobs: [{
+          id: '1033b784-bec6-4c5c-95c8-93154e9963c0',
+          title: 'Junior Linux Support Engineer',
+          location: 'Remote - Europe',
+          employmentType: 'Full time',
+          publishedAt: '2026-10-05T22:42:06+00:00',
+        }],
+      }),
+    );
+  vi.stubGlobal('fetch', request);
+  expect(await fetchBoard('Talkdesk', new AbortController().signal)).toEqual([]);
+  expect(request.mock.calls[0]?.[0]).toBe(
+    'https://boards-api.greenhouse.io/v1/boards/talkdesk2/jobs',
+  );
+  const [everai] = await fetchBoard('EverAI', new AbortController().signal);
+  expect(request.mock.calls[1]?.[0]).toBe(
+    'https://api.ashbyhq.com/posting-api/job-board/everai?includeCompensation=false',
+  );
+  expect(everai?.id).toBe('1033b784-bec6-4c5c-95c8-93154e9963c0');
+});

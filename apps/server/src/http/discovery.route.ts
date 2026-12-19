@@ -1,4 +1,4 @@
-import { analyse } from '../modules/discovery/analyse.ts';
+import { analyse, readDescription } from '../modules/discovery/analyse.ts';
 import {
   link,
   canAnalyse,
@@ -7,7 +7,12 @@ import {
   preferencesSchema,
   referenceSchema,
   states,
+  parseProfile,
+  type CandidateProfile,
 } from '@jobfinder/shared';
+import { assessVacancy } from '../modules/cv/groq.ts';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -17,13 +22,26 @@ import { discover, inbox, insert, keyOf, setPreferences } from '../modules/disco
 import { sendError } from './send-error.ts';
 
 const change = z
-  .strictObject({ ref: referenceSchema, details: detailsSchema.optional(), state: z.enum(states).optional() })
-  .refine((v) => v.details || v.state);
-export function registerDiscovery(app: FastifyInstance, db: Database, now: () => Date) {
+  .strictObject({
+    ref: referenceSchema,
+    details: detailsSchema.optional(),
+    state: z.enum(states).optional(),
+    closed: z.boolean().optional(),
+  })
+  .refine((v) => v.details || v.state || v.closed !== undefined);
+export function registerDiscovery(app: FastifyInstance, db: Database, now: () => Date, dataDir: string) {
   const root = '/api/v1/discovery';
-  app.get(root, async () => inbox(db));
+  app.get(root, async () => {
+    let candidate: CandidateProfile | undefined;
+    try {
+      candidate = parseProfile(JSON.parse(await readFile(join(dataDir, 'cv', 'profile.json'), 'utf8')));
+    } catch {
+      candidate = undefined;
+    }
+    return inbox(db, candidate);
+  });
   app.post(root + '/search', async (_req, reply) => {
-    const report = await discover(db, now().getTime(), AbortSignal.timeout(20000));
+    const report = await discover(db, now().getTime(), AbortSignal.timeout(20000), undefined, false, true);
     if (!report) return sendError(reply, 409, 'invalid_request', 'Pesquisa em curso.');
     return report;
   });
@@ -46,6 +64,31 @@ export function registerDiscovery(app: FastifyInstance, db: Database, now: () =>
         'internal_error',
         'Descrição indisponível. Confirma os dados no anúncio original.',
       );
+    }
+  });
+  app.post(root + '/analyse-ai', async (req, reply) => {
+    const ref = referenceSchema.safeParse(req.body);
+    if (!ref.success || !canAnalyse(ref.data.source))
+      return sendError(reply, 400, 'invalid_request', 'Fonte não suportada.');
+    const exists = db.orm
+      .select({ key: opportunities.key })
+      .from(opportunities)
+      .where(eq(opportunities.key, keyOf(ref.data)))
+      .get();
+    if (!exists) return sendError(reply, 404, 'not_found', 'Vaga desconhecida.');
+    try {
+      const [description, raw] = await Promise.all([
+        readDescription(ref.data),
+        readFile(join(dataDir, 'cv', 'profile.json'), 'utf8').catch(() => null),
+      ]);
+      if (!raw) return sendError(reply, 422, 'invalid_request', 'Guarda primeiro o perfil aprovado em «O meu CV».');
+      const profile = parseProfile(JSON.parse(raw));
+      const assessment = await assessVacancy(join(dataDir, 'cv'), profile, description);
+      if (!assessment)
+        return sendError(reply, 502, 'internal_error', 'A IA não respondeu de forma válida. Usa a avaliação local.');
+      return assessment;
+    } catch {
+      return sendError(reply, 502, 'internal_error', 'Descrição ou perfil indisponíveis.');
     }
   });
   app.post(root + '/links', async (req, reply) => {
@@ -89,11 +132,15 @@ export function registerDiscovery(app: FastifyInstance, db: Database, now: () =>
   app.patch(root + '/item', async (req, reply) => {
     const input = change.safeParse(req.body);
     if (!input.success) return sendError(reply, 400, 'invalid_request', 'Verifica os dados da vaga.');
-    const { ref, details, state } = input.data;
+    const { ref, details, state, closed } = input.data;
     const updated = writeTransaction(db, () =>
       db.orm
         .update(opportunities)
-        .set({ state, details: details ? JSON.stringify(details) : undefined })
+        .set({
+          state,
+          details: details ? JSON.stringify(details) : undefined,
+          closedAt: closed === true ? now().getTime() : closed === false ? null : undefined,
+        })
         .where(eq(opportunities.key, keyOf(ref)))
         .run(),
     );

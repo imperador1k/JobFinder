@@ -1,9 +1,9 @@
-import type { Details, Match, Preferences } from '@jobfinder/shared';
+import type { CandidateMatchingEvidence, Details, Match, Preferences } from '@jobfinder/shared';
 
 const minutes = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3));
 
 /** Points are normalised only over observed criteria. Unknowns always block recommendation. */
-export function evaluate(d: Details, p: Preferences): Match {
+export function evaluate(d: Details, p: Preferences, evidence?: CandidateMatchingEvidence): Match {
   const reasons: string[] = [],
     questions: string[] = [],
     exclusions: string[] = [];
@@ -16,7 +16,20 @@ export function evaluate(d: Details, p: Preferences): Match {
     reasons.push(why + ' · ' + Math.round(weight * fraction) + '/' + weight);
   }
 
-  const shared = d.skills.filter((s) => p.skills.includes(s));
+  const direct = evidence?.skills ?? [];
+  const professional = evidence?.professionalSkills ?? [];
+  const projects = evidence?.projectSkills ?? [];
+  const skillFractions = d.skills.map((skill) =>
+    professional.includes(skill)
+      ? 1
+      : direct.includes(skill)
+        ? 0.8
+        : projects.includes(skill)
+          ? 0.6
+          : p.skills.includes(skill)
+            ? 1
+            : 0,
+  );
   assess(
     15,
     d.role === null ? null : Number(p.roles.includes(d.role)),
@@ -25,8 +38,15 @@ export function evaluate(d: Details, p: Preferences): Match {
   );
   assess(
     15,
-    d.skills.length ? shared.length / d.skills.length : null,
-    shared.length + ' de ' + d.skills.length + ' competências em comum',
+    d.skills.length
+      ? skillFractions.reduce<number>((sum, fraction) => sum + fraction, 0) / d.skills.length
+      : null,
+    d.skills.filter((skill) =>
+      professional.includes(skill) || direct.includes(skill) || projects.includes(skill) || p.skills.includes(skill),
+    ).length +
+      ' de ' +
+      d.skills.length +
+      ' competências com evidência',
     'Identificar competências',
   );
   const senior = ['SENIOR', 'LEAD'].includes(d.seniority);
@@ -51,6 +71,8 @@ export function evaluate(d: Details, p: Preferences): Match {
   );
   if (d.yearsRequired !== null && d.yearsRequired > p.years)
     questions.push('Experiência exigida superior à profissional declarada');
+  if (d.yearsRequired !== null && d.yearsRequired >= 4)
+    exclusions.push('Exige quatro ou mais anos de experiência profissional');
   if (d.finalYear === 'no') questions.push('Não admite finalistas. Verificar data de entrada');
 
   if (d.hours === 'rotating') exclusions.push('Turnos rotativos obrigatórios');

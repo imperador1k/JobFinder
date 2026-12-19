@@ -19,8 +19,9 @@ export const smartBoards = [
   'Devexperts',
   'Eurofins',
 ] as const;
-export const greenhouse = ['Cloudflare', 'Feedzai', 'Datadog', 'PagerDuty'] as const;
-export const boards = [...smartBoards, ...greenhouse, 'Jobicy'] as const;
+export const greenhouse = ['Cloudflare', 'Feedzai', 'Datadog', 'PagerDuty', 'Talkdesk'] as const;
+export const ashby = ['EverAI', 'Zego', 'Ashby'] as const;
+export const boards = [...smartBoards, ...greenhouse, ...ashby, 'Jobicy'] as const;
 export const sources = ['LinkedIn', 'Net-Empregos', 'Indeed', ...boards] as const;
 export const states = ['new', 'saved', 'applied', 'ignored'] as const;
 export type State = (typeof states)[number];
@@ -42,6 +43,7 @@ export const preferencesSchema = z
     practicalStart: time,
     commute: z.int().min(0).max(240),
     daily: z.boolean(),
+    dailyTime: time.optional(),
   })
   .refine((p) => p.classStart <= p.practicalStart);
 export type Preferences = z.infer<typeof preferencesSchema>;
@@ -67,14 +69,21 @@ export const defaults: Preferences = {
   practicalStart: '19:00',
   commute: 0,
   daily: false,
+  dailyTime: '07:00',
 };
 
 export const referenceSchema = z
   .strictObject({
     source: z.enum(sources),
-    id: z.string().regex(/^[1-9]\d{0,17}$|^[a-f0-9]{16}$/),
+    id: z.string().regex(/^[1-9]\d{0,17}$|^[a-f0-9]{16}$|^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i),
   })
-  .refine((r) => (r.source === 'Indeed' ? r.id.length === 16 : /^[1-9]\d{0,17}$/.test(r.id)));
+  .refine((r) =>
+    r.source === 'Indeed'
+      ? r.id.length === 16
+      : ashby.some((board) => board === r.source)
+        ? /^[0-9a-f-]{36}$/i.test(r.id)
+        : /^[1-9]\d{0,17}$/.test(r.id),
+  );
 export type Reference = z.infer<typeof referenceSchema>;
 export function validJobicyUrl(id: string, url: unknown): url is string {
   return (
@@ -109,6 +118,14 @@ function canonical({ source, id, jobicyUrl }: VacancyLink) {
       return 'https://careers.datadoghq.com/detail/' + id + '/?gh_jid=' + id;
     case 'PagerDuty':
       return 'https://job-boards.greenhouse.io/pagerduty/jobs/' + id;
+    case 'Talkdesk':
+      return 'https://job-boards.greenhouse.io/talkdesk2/jobs/' + id + '?gh_jid=' + id;
+    case 'EverAI':
+      return 'https://jobs.ashbyhq.com/everai/' + id;
+    case 'Zego':
+      return 'https://jobs.ashbyhq.com/zego/' + id;
+    case 'Ashby':
+      return 'https://jobs.ashbyhq.com/ashby/' + id;
     case 'LinkedIn':
       return 'https://www.linkedin.com/jobs/view/' + id + '/';
     case 'Net-Empregos':
@@ -184,8 +201,18 @@ export type Opportunity = Reference & {
   match: Match;
   added: number;
   published: number | null;
+  verifiedAt?: number | null;
+  closedAt?: number | null;
 };
-export type Report = { added: number; failed: string[]; at: number };
+export type Report = {
+  added: number;
+  failed: string[];
+  at: number;
+  attempted?: number;
+  successful?: number;
+  duplicate?: number;
+  durationMs?: number;
+};
 export type Inbox = { preferences: Preferences; items: Opportunity[]; report: Report | null };
 
 export function canAnalyse(source: Reference['source']) {

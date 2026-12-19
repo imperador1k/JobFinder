@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { defaults, emptyDetails, type Opportunity } from '@jobfinder/shared';
-import { matchesQuery, matchesRole, portals } from './search.ts';
+import { matchesQuery, matchesRole, portals, publishedToday } from './search.ts';
 const item: Opportunity = {
   source: 'Cloudflare',
   id: '1',
@@ -24,4 +24,10 @@ test('matches accents and multiple words in any order', () => {
 test('selected role goes to each portal', () => {
   for (const [, url] of portals('APPLICATION_SUPPORT', defaults))
     expect(decodeURIComponent(url)).toContain('Application Support');
+});
+
+test('published today follows Europe/Lisbon date', () => {
+  const now = Date.parse('2026-12-19T23:30:00Z');
+  expect(publishedToday({ ...item, published: Date.parse('2026-12-19T12:00:00Z') }, now)).toBe(true);
+  expect(publishedToday({ ...item, published: Date.parse('2026-12-18T23:30:00Z') }, now)).toBe(false);
 });

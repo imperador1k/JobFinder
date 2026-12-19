@@ -20,7 +20,9 @@ O primeiro arranque instala as dependências, prepara o Chromium para os PDFs e 
 
 Num terminal privado, executa `npm run groq:setup`. Aguarda pelo pedido da chave e cola-a aí. O terminal não mostra os caracteres. Confirma com Enter ou cancela com Ctrl+C. Nunca escrevas a chave no comando nem no chat. Executa `npm run groq:check` para fazer um teste com dados fictícios. Este pedido usa a tua quota. Sem chave, a seleção de projetos funciona localmente. Na vaga podes escolher seleção local, seleção Groq (apenas códigos) ou redação assistida (factos aprovados com consentimento; fica rascunho até aprovares).
 
-O ITJobs continua em pausa. A pesquisa automática cobre seis empresas do SmartRecruiters, quatro da Greenhouse e vagas remotas de vários empregadores na Jobicy. Em **Função**, escolhe uma área para atualizar também os atalhos dos portais. Usa **Todas as funções** para incluir ofertas fora das tuas preferências. Confirma sempre se podes trabalhar a partir de Portugal. Consulta o README para conheceres os limites e a configuração.
+O ITJobs continua em pausa. A pesquisa automática cobre seis empresas do SmartRecruiters, cinco da Greenhouse, três boards públicos da Ashby e vagas remotas de vários empregadores na Jobicy. Em **Função**, escolhe uma área para atualizar também os atalhos dos portais. Usa **Todas as funções** para incluir ofertas fora das tuas preferências. Confirma sempre se podes trabalhar a partir de Portugal. Consulta o README para conheceres os limites e a configuração.
+
+A primeira página mostra um resumo real das vagas novas e corresponde às categorias recomendadas, boas ou por confirmar. O filtro **Publicadas hoje** usa o horário de Lisboa. No telefone, o navegador pode oferecer **Adicionar ao ecrã inicial** através do ficheiro de instalação PWA.
 
 
 ## Confirmar requisitos
@@ -32,3 +34,17 @@ Numa vaga do SmartRecruiters ou Greenhouse, abre **Editar condições** e escolh
 A chave fica num ficheiro de texto local em `data/cv/.env.groq`, excluído do Git. Não partilhes a pasta de dados nem a coloques numa pasta sincronizada. Se já definiste GROQ_API_KEY no ambiente, essa variável tem prioridade. Para substituir uma chave comprometida, revoga-a na Groq, remove o ficheiro antigo em privado e repete a configuração.
 
 Executa `npm run db:backup` para criar uma cópia SQLite verificada em `data/backups`. Guarda outra cópia num local privado separado. A base inclui os PDFs e as fotos neles incorporadas. Mantém as cópias privadas. Guarda também o ficheiro do perfil e a fotografia original à parte. Para testar o restauro, copia apenas o ficheiro jobfinder.db do backup para uma pasta vazia, define DATA_DIR com o caminho absoluto dessa pasta e inicia `npm run dev`. Evita misturar a cópia com ficheiros WAL de outra instalação.
+
+## Atualização segura
+
+Não instales serviços, migrações ou timers em servidores partilhados sem revisão. Para atualizar o Ubuntu privado:
+
+1. Para API e worker apenas após criar a cópia.
+2. Executa `npm run db:backup`.
+3. Guarda uma segunda cópia privada do perfil, fotografia e PDFs.
+4. Usa o runtime Node 24 dedicado.
+5. Executa `git pull --ff-only`, `npm ci`, `npm run build` e `npm run db:migrate`.
+6. Reinicia apenas os processos JobFinder.
+7. Confirma a página, o worker, os PDFs arquivados e o perfil.
+
+Os templates em `deploy/` são somente exemplos de systemd. Não são ativados automaticamente.

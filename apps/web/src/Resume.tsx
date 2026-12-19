@@ -466,6 +466,7 @@ export function Resume({ done }: { done: () => void }) {
               {field('IDs de projetos associados (vírgula)', skill.projectIds.join(', '), (v) => update((d) => { d.skills[index]!.projectIds = parseTags(v).map((x) => x.toLowerCase()); }))}
               {checkbox('Usada profissionalmente', skill.professionalUse, (v) => update((d) => void (d.skills[index]!.professionalUse = v)))}
               {checkbox('Incluir no CV', skill.includeInCv, (v) => update((d) => void (d.skills[index]!.includeInCv = v)))}
+              {checkbox('Usar no matching', skill.includeInMatching ?? skill.includeInCv, (v) => update((d) => void (d.skills[index]!.includeInMatching = v)))}
             </div>
             {tagsField(skill.tags, (v) => update((d) => void (d.skills[index]!.tags = v as typeof d.skills[number]['tags'])))}
             <div className="buttons">

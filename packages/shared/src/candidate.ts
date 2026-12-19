@@ -129,6 +129,7 @@ export const skillSchema = z.strictObject({
   professionalUse: z.boolean(),
   evidence: z.string().trim().min(1).max(300).optional(),
   includeInCv: z.boolean(),
+  includeInMatching: z.boolean().optional(),
   tags: tagList,
 });
 
@@ -248,6 +249,37 @@ export type Project = z.infer<typeof projectSchema>;
 export type Experience = z.infer<typeof experienceSchema>;
 export type Education = z.infer<typeof educationSchema>;
 export type CandidateLanguage = z.infer<typeof languageSchema>;
+
+export type CandidateMatchingEvidence = {
+  skills: string[];
+  professionalSkills: string[];
+  projectSkills: string[];
+  education: string[];
+  languages: string[];
+};
+
+/** Derives matching evidence from the approved profile without inferring professional experience. */
+export function deriveCandidateMatchingEvidence(profile: CandidateProfile): CandidateMatchingEvidence {
+  const unique = <T>(items: T[]) => [...new Set(items)];
+  const matchingSkills = profile.skills.filter((skill) => skill.includeInMatching ?? skill.includeInCv);
+  const skills = unique(matchingSkills.flatMap((skill) => [...skill.tags]));
+  const professionalSkills = unique(
+    profile.skills.filter((skill) => skill.professionalUse).flatMap((skill) => [...skill.tags]),
+  );
+  const projectSkills = unique(
+    [
+      ...profile.projects.filter((project) => project.includeInCv && project.visibility === 'public'),
+      ...profile.experience.filter((entry) => entry.includeInCv && entry.visibility === 'public'),
+    ].flatMap((entry) => [...entry.tags]),
+  );
+  return {
+    skills,
+    professionalSkills,
+    projectSkills,
+    education: profile.education.map((entry) => entry.degree),
+    languages: profile.languages.map((entry) => entry.language),
+  };
+}
 
 export function emptyProfile(): CandidateProfile {
   return {

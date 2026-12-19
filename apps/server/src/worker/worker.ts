@@ -22,7 +22,7 @@ export async function runWorker(deps: WorkerDependencies): Promise<void> {
     }
     try {
       const at = now().getTime();
-      if (dailyDue(db, at)) await discover(db, at, signal, undefined, true);
+      if (dailyDue(db, at)) await discover(db, at, signal, undefined, true, true);
     } catch {
       if (!signal.aborted) logger.warn("Discovery failed");
     }

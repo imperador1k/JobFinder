@@ -70,3 +70,15 @@ export function matchesQuery(query: string, o: Opportunity, label: (s: string) =
     .split(/\s+/)
     .every((t) => words.includes(t));
 }
+
+export function publishedToday(o: Opportunity, now: number): boolean {
+  const timestamp = o.published ?? o.added;
+  const lisbonDate = (value: number) =>
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Europe/Lisbon',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(value);
+  return lisbonDate(timestamp) === lisbonDate(now);
+}

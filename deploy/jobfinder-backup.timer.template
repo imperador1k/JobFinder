@@ -1,0 +1,10 @@
+[Unit]
+Description=Run verified JobFinder backups daily
+
+[Timer]
+OnCalendar=*-*-* 06:30:00
+Persistent=true
+Unit=jobfinder-backup.service
+
+[Install]
+WantedBy=timers.target

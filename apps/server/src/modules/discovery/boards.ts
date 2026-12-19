@@ -1,5 +1,5 @@
-import { greenhouseJobs, jobicy, titleFacts } from './feeds.ts';
-import { boards, smartBoards, referenceSchema, type Details, type Reference } from '@jobfinder/shared';
+import { ashbyJobs, greenhouseJobs, jobicy, titleFacts } from './feeds.ts';
+import { ashby, boards, greenhouse, smartBoards, referenceSchema, type Details, type Reference } from '@jobfinder/shared';
 import { z } from 'zod';
 
 import { locationOf } from '../sources/itjobs/normalize.ts';
@@ -77,17 +77,32 @@ export async function fetchBoard(source: Board, signal: AbortSignal): Promise<Le
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(15000)]);
   if (source === 'Jobicy')
     return jobicy(await getJson('https://jobicy.com/api/jobs?count=100&geo=portugal', deadline));
-  if (source === 'Cloudflare' || source === 'Feedzai' || source === 'Datadog' || source === 'PagerDuty')
+  if (ashby.some((board) => board === source))
+    return ashbyJobs(
+      source as (typeof ashby)[number],
+      await getJson(
+        'https://api.ashbyhq.com/posting-api/job-board/' +
+          (source === 'EverAI' ? 'everai' : source === 'Zego' ? 'zego' : 'ashby') +
+          '?includeCompensation=false',
+        deadline,
+      ),
+    );
+  if (greenhouse.some((board) => board === source))
     return greenhouseJobs(
-      source,
-      await getJson('https://boards-api.greenhouse.io/v1/boards/' + source.toLowerCase() + '/jobs', deadline),
+      source as (typeof greenhouse)[number],
+      await getJson(
+        'https://boards-api.greenhouse.io/v1/boards/' +
+          (source === 'Talkdesk' ? 'talkdesk2' : source.toLowerCase()) +
+          '/jobs',
+        deadline,
+      ),
     );
   const leads = new Map<string, Lead>();
   const metadata = page.extend({ offset: z.int().nonnegative(), totalFound: z.int().nonnegative() });
   let offset = 0;
   // Bound requests even if the provider keeps growing its reported total.
   for (let attempt = 0; attempt < 10; attempt++) {
-    const response = await fetch(
+    const response = await fetchRetry(
       'https://api.smartrecruiters.com/v1/companies/' + source + '/postings?country=pt&limit=100&offset=' + offset,
       { redirect: 'error', signal: deadline },
     );
@@ -95,7 +110,7 @@ export async function fetchBoard(source: Board, signal: AbortSignal): Promise<Le
     const data = metadata.parse(await response.json());
     if (data.offset !== offset || (!data.content.length && offset < data.totalFound))
       throw new Error('Invalid page sequence');
-    for (const lead of readBoard(source, data)) leads.set(lead.id, lead);
+    for (const lead of readBoard(source as (typeof smartBoards)[number], data)) leads.set(lead.id, lead);
     // Advance by raw rows, including titles discarded by our filters.
     offset += data.content.length;
     if (offset >= data.totalFound) return [...leads.values()];
@@ -104,7 +119,22 @@ export async function fetchBoard(source: Board, signal: AbortSignal): Promise<Le
 }
 
 async function getJson(url: string, signal: AbortSignal) {
-  const res = await fetch(url, { signal, redirect: 'error' });
+  const res = await fetchRetry(url, { signal, redirect: 'error' });
   if (!res.ok) throw new Error('Feed unavailable');
   return res.json();
+}
+
+async function fetchRetry(url: string, init: RequestInit): Promise<Response> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const response = await fetch(url, init);
+    if (response.status !== 429 && (response.status < 500 || response.status > 599)) return response;
+    if (attempt === 2) return response;
+    const retryAfter = response.headers.get('retry-after');
+    const seconds = retryAfter ? Number(retryAfter) : NaN;
+    const delay = Number.isFinite(seconds)
+      ? Math.min(10000, Math.max(200, seconds * 1000))
+      : 200 * 2 ** attempt;
+    await new Promise((resolve) => setTimeout(resolve, delay));
+  }
+  throw new Error('Retry exhausted');
 }

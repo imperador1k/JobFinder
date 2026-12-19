@@ -65,7 +65,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     return sendError(reply, 404, 'not_found', 'This address does not exist.');
   });
 
-  registerDiscovery(app, db, now);
+  registerDiscovery(app, db, now, deps.dataDir);
   registerProfile(app, deps.dataDir);
   registerCv(app, db, deps.dataDir);
   registerCvStructured(app, db, deps.dataDir);

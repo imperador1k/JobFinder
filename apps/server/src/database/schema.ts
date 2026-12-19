@@ -133,6 +133,8 @@ export const opportunities = sqliteTable('opportunities', {
   state: text('state').notNull().default('new'),
   added: integer('added').notNull(),
   published: integer('published'),
+  verifiedAt: integer('verified_at'),
+  closedAt: integer('closed_at'),
   jobicyUrl: text('jobicy_url'),
   applicationUrl: text('application_url'),
 }, t => [

@@ -1,0 +1,10 @@
+[Unit]
+Description=Verified private JobFinder backup
+
+[Service]
+Type=oneshot
+Environment=JOBFINDER_ROOT=/home/USER/JobFinder
+Environment=DATA_DIR=/home/USER/JobFinder/data
+Environment=NODE24=/home/USER/.local/bin/node
+Environment=BACKUP_RETENTION_DAYS=7
+ExecStart=/usr/bin/bash /home/USER/JobFinder/scripts/backup-jobfinder.sh

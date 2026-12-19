@@ -194,8 +194,18 @@ export function Profile({ initial, save }: { initial: Preferences; save: (v: Pre
       />
       <label className="check">
         <input type="checkbox" checked={p.daily} onChange={(e) => set({ ...p, daily: e.target.checked })} />
-        Pesquisar diariamente às 07h de Lisboa com o worker ativo
+        Pesquisar diariamente em Lisboa com o worker ativo
       </label>
+      {p.daily && (
+        <label>
+          Hora da pesquisa
+          <input
+            type="time"
+            value={p.dailyTime ?? '07:00'}
+            onChange={(e) => set({ ...p, dailyTime: e.target.value })}
+          />
+        </label>
+      )}
       {preferencesSchema.safeParse(p).success ? (
         <button>Guardar preferências</button>
       ) : (
@@ -218,6 +228,16 @@ export function Edit({
   const [hints, suggest] = useState<Hints>();
   const [pending, wait] = useState(false);
   const [issue, warn] = useState('');
+  const [aiAssessment, assess] = useState<{
+    verdict: string;
+    confidence: string;
+    seniority: string;
+    strengths: string[];
+    gaps: string[];
+    questions: string[];
+    explanation: string;
+  }>();
+  const [aiPending, waitAi] = useState(false);
   async function analyse() {
     wait(true);
     warn('');
@@ -234,6 +254,32 @@ export function Edit({
       warn('Descrição indisponível. Consulta o anúncio original.');
     } finally {
       wait(false);
+    }
+  }
+  async function analyseAi() {
+    waitAi(true);
+    warn('');
+    try {
+      const response = await fetch('/api/v1/discovery/analyse-ai', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(reference),
+        signal: AbortSignal.timeout(15000),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        warn(
+          typeof data?.error?.message === 'string'
+            ? data.error.message
+            : 'A IA não respondeu. Usa a avaliação local.',
+        );
+        return;
+      }
+      assess(data);
+    } catch {
+      warn('A IA não está disponível. Usa a avaliação local.');
+    } finally {
+      waitAi(false);
     }
   }
   function field(key: keyof Details, title: string, options: readonly string[], nullable = false) {
@@ -264,7 +310,36 @@ export function Edit({
           {pending ? 'A ler o anúncio…' : 'Analisar descrição'}
         </button>
       )}
+      {canAnalyse(reference.source) && (
+        <button type="button" className="plain" disabled={aiPending} onClick={analyseAi}>
+          {aiPending ? 'A avaliar com IA…' : 'Avaliar com IA'}
+        </button>
+      )}
       {issue && <p role="alert">{issue}</p>}
+      {aiAssessment && (
+        <section className="hints">
+          <b>
+            Avaliação assistida por IA ·{' '}
+            {aiAssessment.verdict === 'excellent'
+              ? 'excelente'
+              : aiAssessment.verdict === 'good'
+                ? 'boa'
+                : aiAssessment.verdict === 'stretch'
+                  ? 'vale tentar com cautela'
+                  : aiAssessment.verdict === 'incompatible'
+                    ? 'incompatível'
+                    : 'por confirmar'}
+          </b>
+          <p>{aiAssessment.explanation}</p>
+          <p>
+            Senioridade percebida: {aiAssessment.seniority} · Confiança: {aiAssessment.confidence}
+          </p>
+          {aiAssessment.strengths.length > 0 && <p>Pontos fortes · {aiAssessment.strengths.join(' · ')}</p>}
+          {aiAssessment.gaps.length > 0 && <p>Lacunas · {aiAssessment.gaps.join(' · ')}</p>}
+          {aiAssessment.questions.length > 0 && <p>Perguntas · {aiAssessment.questions.join(' · ')}</p>}
+          <p>Esta análise é informativa. Confirma os dados no anúncio e guarda a avaliação determinística.</p>
+        </section>
+      )}
       {hints && (
         <section className="hints">
           <b>Sugestões do anúncio</b>

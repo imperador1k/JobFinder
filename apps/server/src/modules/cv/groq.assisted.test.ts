@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { assistedDraft, clearAiCache, isGroundedRewrite } from './groq.ts';
+import { assessVacancy, assistedDraft, clearAiCache, isGroundedRewrite } from './groq.ts';
 import { buildCvContent } from './content.ts';
 import type { CandidateProfile, CvContent } from '@jobfinder/shared';
 
@@ -198,6 +198,34 @@ test('accepts approved multi-word technologies and common sentence starters', as
   );
   const ok = await assistedDraft('', extended, details, extendedBase);
   expect(ok?.content.summary).toBe('Supported Active Directory and Linux in the example summary.');
+});
+
+test('assesses a vacancy only after explicit use and never includes personal profile fields', async () => {
+  mockGroq(
+    JSON.stringify({
+      verdict: 'good',
+      confidence: 'high',
+      seniority: 'Junior',
+      strengths: ['Linux e troubleshooting demonstrados no homelab'],
+      gaps: ['Sem Kubernetes profissional confirmado'],
+      questions: ['Quantos dias presenciais são obrigatórios?'],
+      explanation: 'A vaga parece adequada ao nível de entrada, mas confirma o horário e a experiência mínima.',
+    }),
+  );
+  const result = await assessVacancy(
+    '',
+    profile,
+    'Junior Linux Administrator in Lisbon. Linux and troubleshooting required. No professional experience required.',
+  );
+  expect(result?.verdict).toBe('good');
+  expect(result?.model).toBeTruthy();
+  const call = vi.mocked(fetch).mock.calls[0]!;
+  const payload = JSON.parse(String(call[1]!.body));
+  const sent = JSON.stringify(payload);
+  expect(sent).not.toContain(profile.personal.fullName);
+  expect(sent).not.toContain(profile.personal.email);
+  expect(sent).not.toContain('Private Secret Project');
+  expect(sent).toContain('Linux');
 });
 
 test('rejects rewrites that add facts from private or non-consented profile data', async () => {

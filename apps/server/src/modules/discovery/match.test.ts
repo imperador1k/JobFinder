@@ -55,6 +55,10 @@ test('professional years are independent of skills', () => {
   expect(check({ yearsRequired: 1 }).status).toBe('review_required');
   expect(check({ yearsRequired: 1 }).score).toBe(95);
 });
+test('four or more required professional years are excluded', () => {
+  expect(check({ yearsRequired: 4 })).toMatchObject({ score: null, status: 'excluded' });
+  expect(check({ yearsRequired: 3 }).status).toBe('review_required');
+});
 test('an internship cannot be recommended without pay confirmation', () => {
   expect(check({ contract: 'professional_internship', paid: 'unknown' }).status).toBe('review_required');
 });

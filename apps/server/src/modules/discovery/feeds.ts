@@ -1,6 +1,14 @@
-import { emptyDetails, referenceSchema, validJobicyUrl, type greenhouse, type Details } from '@jobfinder/shared';
+import {
+  emptyDetails,
+  referenceSchema,
+  validJobicyUrl,
+  ashby,
+  type greenhouse,
+  type Details,
+} from '@jobfinder/shared';
 import { z } from 'zod';
 import { extractFacts } from '../facts/extract-facts.ts';
+import { locationOf } from '../sources/itjobs/normalize.ts';
 import type { Lead } from './boards.ts';
 
 export function titleFacts(title: string): Details | null {
@@ -116,5 +124,51 @@ export function greenhouseJobs(source: (typeof greenhouse)[number], input: unkno
     });
   }
   if (jobs.length && !valid) throw Error('Invalid job board');
+  return result;
+}
+
+const ashbyPosting = z.object({
+  id: z.string().uuid(),
+  title: z.string().min(1).max(500),
+  location: z.string().min(1).max(300),
+  secondaryLocations: z.array(z.string().max(300)).max(20).optional().default([]),
+  employmentType: z.string().max(100).optional().nullable(),
+  publishedAt: z.string().datetime({ offset: true }).nullish(),
+  jobUrl: z.string().url().optional(),
+});
+export function ashbyJobs(source: (typeof ashby)[number], input: unknown): Lead[] {
+  const { jobs } = z.object({ jobs: z.array(z.unknown()).max(5000) }).parse(input);
+  const result: Lead[] = [];
+  let valid = 0;
+  for (const entry of jobs) {
+    const parsed = ashbyPosting.safeParse(entry);
+    if (!parsed.success) continue;
+    valid++;
+    const row = parsed.data;
+    const details = titleFacts(row.title);
+    if (!details) continue;
+    const places = [row.location, ...row.secondaryLocations].join(' ');
+    details.model = /\bremote\b/i.test(places)
+      ? 'remote'
+      : /\bhybrid\b/i.test(places)
+        ? 'hybrid'
+        : 'unknown';
+    details.workload =
+      row.employmentType?.toLowerCase().includes('part')
+        ? 'part_time'
+        : row.employmentType?.toLowerCase().includes('full')
+          ? 'full_time'
+          : 'unknown';
+    const districts = locationOf(row.location);
+    if (districts) details.district = districts;
+    result.push({
+      source,
+      id: row.id,
+      applicationUrl: row.jobUrl?.startsWith('https://jobs.ashbyhq.com/') ? row.jobUrl : undefined,
+      details,
+      published: row.publishedAt ? Date.parse(row.publishedAt) : null,
+    });
+  }
+  if (jobs.length && !valid) throw Error('Invalid Ashby board');
   return result;
 }

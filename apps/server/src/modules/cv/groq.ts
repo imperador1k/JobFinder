@@ -138,6 +138,106 @@ const assistedResponseSchema = z.strictObject({
 
 export type AssistedDraft = { content: CvContent; model: string };
 
+export type VacancyAssessment = {
+  verdict: 'excellent' | 'good' | 'stretch' | 'incompatible' | 'unknown';
+  confidence: 'high' | 'medium' | 'low';
+  seniority: string;
+  strengths: string[];
+  gaps: string[];
+  questions: string[];
+  explanation: string;
+};
+
+const vacancyAssessmentSchema = z.strictObject({
+  verdict: z.enum(['excellent', 'good', 'stretch', 'incompatible', 'unknown']),
+  confidence: z.enum(['high', 'medium', 'low']),
+  seniority: z.string().trim().min(1).max(120),
+  strengths: z.array(z.string().trim().min(1).max(300)).max(10),
+  gaps: z.array(z.string().trim().min(1).max(300)).max(10),
+  questions: z.array(z.string().trim().min(1).max(300)).max(10),
+  explanation: z.string().trim().min(1).max(1800),
+});
+
+/** Explicitly requested vacancy assessment. Sends no names, contacts, address, photo or private profile fields. */
+export async function assessVacancy(
+  folder: string,
+  profile: CandidateProfile,
+  description: string,
+): Promise<(VacancyAssessment & { model: string }) | undefined> {
+  if (!description.trim() || description.length > 60_000) return;
+  const professionalProfile = {
+    skills: profile.skills
+      .filter((skill) => skill.includeInMatching ?? skill.includeInCv)
+      .map((skill) => ({
+        name: skill.name,
+        level: skill.level ?? null,
+        professionalUse: skill.professionalUse,
+        tags: skill.tags,
+      })),
+    projects: profile.projects
+      .filter((project) => project.includeInCv && project.visibility === 'public')
+      .map((project) => ({
+        category: project.category,
+        tags: project.tags,
+        technologies: project.technologies,
+      })),
+    experience: profile.experience
+      .filter((entry) => entry.includeInCv && entry.visibility === 'public')
+      .map((entry) => ({
+        category: entry.category,
+        tags: entry.tags,
+        technologies: entry.technologies,
+      })),
+    education: profile.education.map((entry) => ({
+      degree: entry.degree,
+      status: entry.status ?? null,
+    })),
+    languages: profile.languages.map((entry) => ({
+      language: entry.language,
+      level: entry.level ?? null,
+    })),
+  };
+  try {
+    const json = await callGroq(
+      folder,
+      {
+        max_completion_tokens: 1600,
+        reasoning_effort: 'low',
+        response_format: { type: 'json_object' },
+        messages: [
+          {
+            role: 'system',
+            content:
+              'You compare a public vacancy description with an early-career candidate profile. ' +
+              'Use only supplied facts. Never infer professional corporate experience from personal projects or homelab work. ' +
+              'Do not invent qualifications, years, salary, location eligibility or employer facts. ' +
+              'Judge seniority and mandatory experience conservatively. Four or more years, senior, lead, principal, head or director roles are incompatible stretch decisions unless the text clearly proves otherwise. ' +
+              'Do not treat preferred technologies or 1–3 preferred years as automatic incompatibility. ' +
+              'Return strict JSON in European Portuguese with keys verdict, confidence, seniority, strengths, gaps, questions and explanation. ' +
+              'verdict must be excellent, good, stretch, incompatible or unknown. ' +
+              'confidence must be high, medium or low. strengths/gaps/questions are arrays of short strings.',
+          },
+          {
+            role: 'user',
+            content: JSON.stringify({
+              candidate: professionalProfile,
+              vacancyDescription: description,
+            }),
+          },
+        ],
+      },
+      2,
+      12_000,
+    );
+    if (!json) return;
+    const text = response.parse(json).choices[0]!.message.content;
+    const parsed = vacancyAssessmentSchema.parse(JSON.parse(text));
+    return { ...parsed, model: GROQ_MODEL };
+  } catch {
+    return;
+  }
+}
+
 // Private in-memory cache. The key contains the complete profile hash, so any profile change invalidates it.
 const assistedCache = new Map<string, AssistedDraft>();
 const CACHE_LIMIT = 32;

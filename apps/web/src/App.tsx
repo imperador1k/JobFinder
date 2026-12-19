@@ -1,7 +1,7 @@
 import { Resume } from './Resume.tsx';
 import { Cv } from './Cv.tsx';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { matchesQuery, matchesRole, portals } from './search.ts';
+import { matchesQuery, matchesRole, portals, publishedToday } from './search.ts';
 import { defaults, ROLES, link, states, type Inbox, type Opportunity, type State } from '@jobfinder/shared';
 import { describeHealth, fetchHealth, type HealthView } from './health.ts';
 import { Profile, ImportLinks, Edit, label } from './forms.tsx';
@@ -9,12 +9,12 @@ import { Profile, ImportLinks, Edit, label } from './forms.tsx';
 const REFRESH_MS = 30000;
 const names = { new: 'Novas', saved: 'Guardadas', applied: 'Candidaturas', ignored: 'Ignoradas' };
 const statuses = {
-  excluded: 'Excluída',
+  excluded: 'Incompatível',
   incomplete: 'Incompleta',
-  review_required: 'A confirmar',
-  recommended: 'Recomendada',
-  good_match: 'Boa opção',
-  not_recommended: 'Pouco compatível',
+  review_required: 'Informação por confirmar',
+  recommended: 'Excelente oportunidade',
+  good_match: 'Boa oportunidade',
+  not_recommended: 'Vale a pena tentar',
 };
 const date = (t: number) =>
   new Date(t).toLocaleDateString('pt-PT', { day: 'numeric', month: 'short', timeZone: 'Europe/Lisbon' });
@@ -147,6 +147,11 @@ export function App() {
   const rank = (o: Opportunity) => {
     const d = o.details;
     if (o.match.status === 'excluded') return -100;
+    if (o.match.status === 'recommended') return 200 + (o.match.score ?? 0);
+    if (o.match.status === 'good_match') return 150 + (o.match.score ?? 0);
+    if (o.match.status === 'review_required') return 100;
+    if (o.match.status === 'incomplete') return 50;
+    if (o.match.status === 'not_recommended') return 10;
     if (o.match.score !== null) return 100 + o.match.score;
     return (
       (d.role && box?.preferences.roles.includes(d.role) ? 10 : 0) +
@@ -160,9 +165,14 @@ export function App() {
     .filter(
       (o) =>
         o.state === tab &&
-        (filter === 'all' ||
+      (filter === 'closed'
+        ? !!o.closedAt
+        : filter !== 'active' || !o.closedAt) &&
+      (filter === 'all' || filter === 'closed' ||
           (filter === 'pdf'
             ? !!o.versions?.length
+            : filter === 'today'
+              ? publishedToday(o, Date.now())
             : filter === 'active'
               ? o.match.status !== 'excluded'
               : o.match.status === filter)) &&
@@ -171,6 +181,11 @@ export function App() {
     )
     .sort((a, b) => rank(b) - rank(a) || (b.published ?? b.added) - (a.published ?? a.added));
   const report = box?.report;
+  const active = all.filter((o) => o.state === 'new' && o.match.status !== 'excluded');
+  const today = active.filter((o) => publishedToday(o, Date.now()));
+  const excellent = active.filter((o) => o.match.status === 'recommended').length;
+  const good = active.filter((o) => o.match.status === 'good_match').length;
+  const confirm = active.filter((o) => o.match.status === 'review_required').length;
   return (
     <main>
       <header>
@@ -194,6 +209,12 @@ export function App() {
         <div>
           <small>PORTUGAL &nbsp; / &nbsp; EMPREGO EM TI</small>
           <h1>Oportunidades</h1>
+          {box && (
+            <p className="dailySummary">
+              Hoje: {today.length} {today.length === 1 ? 'oportunidade' : 'oportunidades'} · {excellent} excelentes ·{' '}
+              {good} boas · {confirm} por confirmar
+            </p>
+          )}
           <div className="buttons">
             <button disabled={!box || busy} onClick={() => act('/search', 'POST')}>
               {busy ? 'A processar…' : 'Pesquisar vagas'}
@@ -226,7 +247,7 @@ export function App() {
           </nav>
           <section>
             <small>PESQUISA PÚBLICA</small>
-            <p>10 empresas e vagas remotas de vários empregadores</p>
+            <p>14 boards oficiais e vagas remotas de vários empregadores</p>
             <a href="https://jobicy.com" target="_blank" rel="noreferrer">
               Remoto via Jobicy <Arrow />
             </a>
@@ -243,8 +264,18 @@ export function App() {
                   })
                 : 'Ainda sem pesquisas'}
             </p>
+            {report && (
+              <p>
+                Fontes: {report.successful ?? 0}/{report.attempted ?? 0} ·{' '}
+                {report.added} novas · {report.duplicate ?? 0} repetidas
+              </p>
+            )}
             {report?.failed.length ? <p className="bad">Falha em {report.failed.join(', ')}</p> : null}
-            <p>{box?.preferences.daily ? 'Diária às 07h · Lisboa' : 'Pesquisa manual'}</p>
+            <p>
+              {box?.preferences.daily
+                ? `Diária às ${box.preferences.dailyTime ?? '07:00'} · Lisboa`
+                : 'Pesquisa manual'}
+            </p>
           </section>
           <section>
             <small>PROCURAR NOS PORTAIS</small>
@@ -312,6 +343,8 @@ export function App() {
             >
               <option value="active">Sem excluídas</option>
               <option value="all">Todas</option>
+              <option value="today">Publicadas hoje</option>
+              <option value="closed">Encerradas</option>
               <option value="pdf">Com CV guardado</option>
               {Object.entries(statuses).map(([v, n]) => (
                 <option key={v} value={v}>
@@ -367,6 +400,9 @@ export function App() {
                       <span className={'tag ' + m.status}>{statuses[m.status]}</span>
                     </div>
                     <h2>{d.role ? label(d.role) : 'Vaga #' + o.id}</h2>
+                    {o.verifiedAt && (
+                      <p>Última confirmação: {date(o.verifiedAt)}{o.closedAt ? ` · Marcada encerrada a ${date(o.closedAt)}` : ''}</p>
+                    )}
                     <p>
                       {[
                         d.seniority !== 'UNKNOWN' ? label(d.seniority) : '',
@@ -438,6 +474,13 @@ export function App() {
                       </button>
                       <button className="plain" onClick={() => show(o)}>
                         Editar condições
+                      </button>
+                      <button
+                        className="plain"
+                        disabled={busy}
+                        onClick={() => act('/item', 'PATCH', { ref: ref(o), closed: !o.closedAt })}
+                      >
+                        {o.closedAt ? 'Reabrir vaga' : 'Marcar encerrada'}
                       </button>
                       <select
                         aria-label="Estado da vaga"

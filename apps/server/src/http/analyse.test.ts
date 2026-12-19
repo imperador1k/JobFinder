@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, test, expect, vi } from 'vitest';
 import { createTestApp, ownerHeaders, publicOrigin, type TestApp } from './test-app.ts';
 import { inbox } from '../modules/discovery/store.ts';
+import { mergeHints } from '../modules/discovery/analyse.ts';
+import { emptyDetails } from '@jobfinder/shared';
 
 let t: TestApp;
 const headers = { ...ownerHeaders, origin: publicOrigin };
@@ -62,6 +64,26 @@ test('reads qualifications from SmartRecruiters and omits company text', async (
   );
   const res = await t.app.inject({ ...request, payload: { source: 'Devoteam', id: '124' } });
   expect(res.json().skills).toEqual([expect.objectContaining({ code: 'LINUX' })]);
+});
+test('merges only fixed hints into a new vacancy and preserves explicit title facts', () => {
+  const details = mergeHints(
+    { ...emptyDetails, model: 'hybrid', skills: ['LINUX'], yearsRequired: null },
+    {
+      skills: [
+        { code: 'LINUX', requirement: 'REQUIRED' },
+        { code: 'DOCKER', requirement: 'PREFERRED' },
+      ],
+      experience: { min: 2, max: null },
+      conditions: ['SHIFT_WORK'],
+      models: ['REMOTE'],
+    },
+  );
+  expect(details).toMatchObject({
+    model: 'hybrid',
+    skills: ['DOCKER', 'LINUX'],
+    yearsRequired: 2,
+    hours: 'rotating',
+  });
 });
 test('invalid upstream responses never escape to the logger or client', async () => {
   for (const value of [

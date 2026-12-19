@@ -10,7 +10,8 @@ JobFinder is a personal job search tool for Portugal. It checks public listings,
 
 **TypeScript · Node.js 24 · Fastify · React · SQLite · Drizzle ORM · Playwright**
 
-- **Discovery** — Search across SmartRecruiters, Greenhouse and [Jobicy](https://jobicy.com) by role or extract supported links from saved email alerts in the browser. The original email stays on the device.
+- **Discovery** — Search across SmartRecruiters, Greenhouse, public Ashby boards and [Jobicy](https://jobicy.com) by role or extract supported links from saved email alerts in the browser. The original email stays on the device.
+- **Dashboard** — A first-page daily summary, recommended categories and a “published today” filter use live opportunity data.
 - **Matching** — Review evidence and unanswered questions separately. Missing pay or work hours cannot earn points. [Scoring rules](#reading-a-match)
 - **CVs** — Generate an A4 PDF from approved profile entries, with an optional photo. The renderer runs offline. [Setup](#local-cv-generator)
 - **Reliability** — The worker runs independently from the API. A database lease prevents overlapping searches, and repeated imports preserve manual edits.
@@ -64,10 +65,29 @@ On Windows, Controlled Folder Access can stop Node from writing inside `Document
 ### Automatic sources
 
 - SmartRecruiters covers BoschGroup, Devoteam, NatixisInPortugal, AlterSolutions, Devexperts and Eurofins. It checks up to ten pages of 100 Portugal postings per employer.
-- Greenhouse covers Cloudflare, Datadog, Feedzai and PagerDuty. It looks for Portugal or recognised cities in the location and posting metadata. Roles listed only as EMEA can be missed.
+- Greenhouse covers Cloudflare, Datadog, Feedzai, PagerDuty and Talkdesk. It looks for Portugal or recognised cities in the location and posting metadata. Roles listed only as EMEA can be missed.
+- Public Ashby boards cover EverAI, Zego and Ashby. They use the official public posting API and preserve the original Ashby job URL.
+
+Live HTTP smoke checks in December 2026 returned 200 for Talkdesk on Greenhouse, EverAI/Zego/Ashby on Ashby, Jobicy, and Devoteam on SmartRecruiters. Provider availability can still change; failed sources are reported separately and never roll back working sources.
+
+## Safe Ubuntu backup and update procedure
+
+JobFinder is not deployed or updated by this repository automatically. On a private Ubuntu host:
+
+1. Stop only the affected API/worker units and preserve the repository status.
+2. Run `npm run db:backup` and copy the private `data/cv/profile.json` and optional photo to a separate location.
+3. Confirm the newest `backups/*/jobfinder.db` passes integrity and foreign-key checks.
+4. Update only after the backup is verified: `git pull --ff-only`, `npm ci`, `npm run build`, `npm run db:migrate`.
+5. Start the API and worker through the existing dedicated Node 24 runtime.
+6. Verify `http://127.0.0.1:5173`, worker heartbeat, existing CV history and the profile file.
+7. Roll back by restoring the verified database and previous Git revision while preserving private CV files.
+
+Automatic backup assets are available in `deploy/`. They are templates and are not installed or enabled. Copy and replace `USER` paths explicitly, review permissions, and enable only after the owner approves a systemd user service/timer.
 - [Jobicy](https://jobicy.com) supplies up to 100 recent remote jobs across employers using its Portugal filter. Successful checks are spaced at least an hour apart. A regional listing does not establish eligibility to work from Portugal. The original, validated Jobicy URL (including its slug) is retained for attribution and applications.
 
 Automatic discovery uses titles for role and technology matching. In **Editar condições**, **Analisar descrição** fetches a single existing SmartRecruiters or Greenhouse posting from its public API. Only controlled terms and numeric experience ranges return to the browser. Confirm suggestions before saving. No Groq request is involved. Source descriptions, company names from the aggregator and raw responses are discarded. Unknown conditions require manual review. A failed board does not block the others. Open the source listing to confirm it is still active. On networks with HTTPS_PROXY, Node 24 may require NODE_USE_ENV_PROXY=1.
+
+New SmartRecruiters and Greenhouse opportunities are also enriched automatically during manual and daily searches. The worker/HTTP search analyses at most 12 unique new board postings per run. It merges only controlled technology, experience, work-condition and work-model codes. Existing opportunities are never downloaded again, and the worker never overwrites manual corrections or application state.
 
 ## Returning to an application
 
@@ -84,6 +104,10 @@ Use a persistent Linux host for the local SQLite file, private CV directory, bro
 ## Reading a match
 
 The backend weighs role and skills (30), seniority, final-year eligibility and professional experience (20), hours and travel (20), location and working model (15), and contract and pay (15). Coverage is the sum of weights assessed. A score uses only that coverage, requires a known role and at least 60 points of coverage, and is hidden on exclusions. A score is not a probability. Unanswered questions prevent recommendations. The starting thresholds are 85 for recommended and 65 for good. Excluded entries are accessible in the evaluation filter.
+
+The approved CV profile contributes verified skill evidence: explicitly professional use receives full evidence, profile skills and direct tags receive strong evidence, and public project or experience evidence receives a lower project weight. An empty or disabled matching flag excludes that skill from matching; the legacy default remains aligned with CV inclusion. Project and homelab skills demonstrate practical evidence, never professional employment duration. Listings requiring at least four years of professional experience are excluded.
+
+For SmartRecruiters and Greenhouse vacancies, **Avaliar com IA** is an explicit opt-in from the vacancy editor. It sends only public vacancy text and approved professional evidence (skill tags, project tags, experience categories and education labels) to Groq. Names, email, phone, address, photographs and private projects are not sent. The result is informational and cannot replace the deterministic eligibility score or manual confirmation. Invalid or unavailable AI responses fall back to local analysis.
 
 January and February are treated as an exam period when selected for the opportunity. Check the actual exam dates. A theoretical class overlap requires review. Travel after work that conflicts with practical classes needs negotiation. On-call and shifts are exclusions only when explicitly marked as regular mandatory on-call or mandatory rotating shifts. Inferred labels are editable and can be wrong.
 

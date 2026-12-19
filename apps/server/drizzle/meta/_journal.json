@@ -43,6 +43,13 @@
       "when": 1797670431309,
       "tag": "0005_quiet_shadow_king",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797707772460,
+      "tag": "0006_perpetual_kree",
+      "breakpoints": true
     }
   ]
 }

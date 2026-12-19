@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { link } from '@jobfinder/shared';
-import { greenhouseJobs, jobicy } from './feeds.ts';
+import { ashbyJobs, greenhouseJobs, jobicy } from './feeds.ts';
 
 const row = {
   id: 123,
@@ -32,6 +32,37 @@ test('does not infer a single district from several offices', () => {
     greenhouseJobs('Feedzai', { jobs: [{ ...row, metadata: null, location: { name: 'Porto or Lisbon' } }] })[0]
       ?.details.district,
   ).toBeNull();
+});
+test('reads verified Talkdesk Greenhouse jobs', () => {
+  const talkdesk = greenhouseJobs('Talkdesk', { jobs: [row] });
+  expect(talkdesk).toHaveLength(1);
+  expect(talkdesk[0]?.details).toMatchObject({
+    district: 'LISBOA',
+    model: 'on_site',
+    role: 'SOFTWARE_DEVELOPMENT',
+  });
+  expect(link(talkdesk[0]!)).toContain('job-boards.greenhouse.io/talkdesk2/jobs/123');
+});
+test('reads Ashby public postings and preserves their UUID links', () => {
+  const id = '1033b784-bec6-4c5c-95c8-93154e9963c0';
+  const [lead] = ashbyJobs('EverAI', {
+    jobs: [{
+      id,
+      title: 'Junior Linux Support Engineer',
+      location: 'Remote - Europe',
+      secondaryLocations: ['Portugal'],
+      employmentType: 'Full time',
+      publishedAt: '2026-10-05T22:42:06+00:00',
+      jobUrl: `https://jobs.ashbyhq.com/everai/${id}`,
+    }],
+  });
+  expect(lead?.details).toMatchObject({
+    role: 'LINUX_ADMINISTRATION',
+    seniority: 'JUNIOR',
+    model: 'remote',
+    workload: 'full_time',
+  });
+  expect(link(lead!)).toBe(`https://jobs.ashbyhq.com/everai/${id}`);
 });
 const url = 'https://jobicy.com/jobs/123-backend-developer';
 const remote = {
