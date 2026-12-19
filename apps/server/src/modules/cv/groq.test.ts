@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { chooseProjects } from './groq.ts';
+import { GROQ_MODEL, chooseProjects } from './groq.ts';
 import type { Profile } from './template.ts';
 
 const projects: Profile['projects'] = ['Private name', 'Private company'].map((name, i) => ({
@@ -28,6 +28,11 @@ test('only sends codes and returns the original approved objects', async () => {
   const body = String(request.mock.calls[0]![1].body);
   expect(body).not.toMatch(/private|fake-key/i);
   expect(JSON.parse(JSON.parse(body).messages[1].content)).toEqual({ ...job, projects: [['NODEJS'], ['LINUX']] });
+  const payload = JSON.parse(body);
+  expect(payload.model).toBe(GROQ_MODEL);
+  expect(payload.model).toBe('openai/gpt-oss-20b');
+  expect(payload.reasoning_effort).toBe('low');
+  expect(payload.max_completion_tokens).toBeGreaterThanOrEqual(512);
 });
 test.each([
   'invalid',

@@ -1,21 +1,116 @@
 {
-  "name": "Alex Example",
-  "location": "Portugal",
-  "email": "alex@example.org",
-  "github": "example",
-  "linkedin": "example",
-  "education": "Computer Engineering student",
-  "languages": "Portuguese and English",
+  "version": 2,
+  "personal": {
+    "fullName": "Alex Example",
+    "email": "alex@example.org",
+    "location": "Portugal",
+    "github": "example",
+    "linkedin": "example"
+  },
   "headlines": [
-    {"title": "Computer Engineering Student", "summary": "Interested in backend engineering and Linux.", "tags": []}
+    {
+      "id": "headline-1",
+      "title": "Computer Engineering Student | Backend Development",
+      "tags": ["SOFTWARE_DEVELOPMENT", "BACKEND_DEVELOPMENT", "NODEJS"]
+    },
+    {
+      "id": "headline-2",
+      "title": "Computer Engineering Student | Linux & IT Operations",
+      "tags": ["IT_OPERATIONS", "LINUX"]
+    }
+  ],
+  "summaries": [
+    {
+      "id": "summary-1",
+      "text": "Computer Engineering student interested in backend engineering and Linux.",
+      "tags": ["SOFTWARE_DEVELOPMENT", "LINUX"],
+      "aiTextConsent": false
+    }
   ],
   "skills": [
-    {"group": "Backend", "text": "Node.js", "tags": ["NODEJS"]},
-    {"group": "Systems", "text": "Linux", "tags": ["LINUX"]}
+    {
+      "id": "skill-1",
+      "name": "Node.js",
+      "category": "Backend",
+      "projectIds": ["project-1"],
+      "professionalUse": false,
+      "includeInCv": true,
+      "tags": ["NODEJS"]
+    },
+    {
+      "id": "skill-2",
+      "name": "Linux",
+      "category": "Systems",
+      "projectIds": ["project-2"],
+      "professionalUse": false,
+      "includeInCv": true,
+      "tags": ["LINUX"]
+    }
   ],
   "projects": [
-    {"name": "Example API", "stack": "Node.js", "bullets": ["Built a local API and tested invalid inputs."], "tags": ["NODEJS"]},
-    {"name": "Example Lab", "stack": "Linux", "bullets": ["Monitored a local service and checked logs."], "tags": ["LINUX"]}
+    {
+      "id": "project-1",
+      "name": "Example API",
+      "category": "personal_project",
+      "technologies": ["Node.js"],
+      "bullets": [
+        {
+          "id": "bullet-1",
+          "text": "Built a local API and tested invalid inputs."
+        }
+      ],
+      "features": [],
+      "problemsSolved": [],
+      "decisions": [],
+      "results": [],
+      "visibility": "public",
+      "includeInCv": true,
+      "aiTextConsent": false,
+      "tags": ["NODEJS"]
+    },
+    {
+      "id": "project-2",
+      "name": "Example Lab",
+      "category": "homelab",
+      "technologies": ["Linux"],
+      "bullets": [
+        {
+          "id": "bullet-2",
+          "text": "Monitored a local service and checked logs."
+        }
+      ],
+      "features": [],
+      "problemsSolved": [],
+      "decisions": [],
+      "results": [],
+      "visibility": "public",
+      "includeInCv": true,
+      "aiTextConsent": false,
+      "tags": ["LINUX"]
+    }
   ],
-  "freelance": "Built responsive websites."
+  "experience": [],
+  "education": [
+    {
+      "id": "education-1",
+      "degree": "BSc in Computer Engineering",
+      "institution": "Example Institute",
+      "status": "in_progress",
+      "modules": []
+    }
+  ],
+  "languages": [
+    {
+      "id": "language-1",
+      "language": "Portuguese",
+      "level": "Native",
+      "selfAssessment": false
+    },
+    {
+      "id": "language-2",
+      "language": "English",
+      "level": "B1–B2",
+      "selfAssessment": true
+    }
+  ]
 }

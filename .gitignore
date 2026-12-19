@@ -14,3 +14,7 @@ dist/
 *.log
 
 .superpowers/
+
+# Private reference CVs and local helper files
+cv_templates/
+node24.txt

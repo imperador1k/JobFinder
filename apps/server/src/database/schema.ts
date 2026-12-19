@@ -149,9 +149,22 @@ export const discoverySettings = sqliteTable('discovery_settings', {
 }, t => [check('single_profile', sql`${t.id} = 1`)]);
 
 export const cvVersions = sqliteTable('cv_versions', {
-  id: integer('id').primaryKey({autoIncrement:true}),
-  opportunity: text('opportunity').notNull().references(()=>opportunities.key),
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  opportunity: text('opportunity').notNull().references(() => opportunities.key),
   created: integer('created').notNull(),
-  photo: integer('photo',{mode:'boolean'}).notNull(),
-  pdf: blob('pdf',{mode:'buffer'}).notNull(),
-},t=>[index('cv_by_job').on(t.opportunity,t.id)]);
+  photo: integer('photo', { mode: 'boolean' }).notNull(),
+  pdf: blob('pdf', { mode: 'buffer' }).notNull(),
+  /** Rows archived before the structured CV upgrade are approved legacy documents. */
+  status: text('status', { enum: ['draft', 'approved'] }).notNull().default('approved'),
+  method: text('method', { enum: ['local', 'groq_selection', 'groq_assisted'] }).notNull().default('local'),
+  model: text('model'),
+  templateVersion: integer('template_version').notNull().default(1),
+  /** JSON content and explanation used for this exact PDF; nullable for legacy versions. */
+  content: text('content'),
+  explanation: text('explanation'),
+  profileHash: text('profile_hash'),
+}, t => [
+  index('cv_by_job').on(t.opportunity, t.id),
+  check('cv_status', sql`${t.status} IN ('draft','approved')`),
+  check('cv_method', sql`${t.method} IN ('local','groq_selection','groq_assisted')`),
+]);

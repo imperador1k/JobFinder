@@ -34,9 +34,18 @@ export function inbox(db: Database): Inbox {
   const cfg = config(db);
   const p = preferences(cfg?.preferences);
   const history = new Map<string, CvVersion[]>();
-  const { id: versionId, created, photo, opportunity } = cvVersions;
+  const {
+    id: versionId,
+    created,
+    photo,
+    opportunity,
+    status,
+    method,
+    model,
+    templateVersion,
+  } = cvVersions;
   for (const { key, ...metadata } of db.orm
-    .select({ key: opportunity, id: versionId, created, photo })
+    .select({ key: opportunity, id: versionId, created, photo, status, method, model, templateVersion })
     .from(cvVersions)
     .orderBy(desc(versionId))
     .all()) {

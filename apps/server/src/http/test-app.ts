@@ -36,6 +36,7 @@ export async function createTestApp(logLevel: LogLevel = 'trace') {
   return {
     app,
     db,
+    dataDir: folder,
     logs: () => logs.join(''),
     async close() {
       await app.close();

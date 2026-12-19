@@ -4,6 +4,7 @@ import { referenceSchema } from '@jobfinder/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Database } from '../database/client.ts';
+import { GROQ_MODEL } from '../modules/cv/groq.ts';
 import { Overflow, renderPdf } from '../modules/cv/render.ts';
 import { inbox, keyOf } from '../modules/discovery/store.ts';
 import { sendError } from './send-error.ts';
@@ -34,14 +35,21 @@ export function registerCv(app: FastifyInstance, db: Database, dataDir: string) 
     const item = inbox(db).items.find((o) => keyOf(o) === keyOf(ref));
     if (!item) return sendError(reply, 404, 'not_found', 'Vaga desconhecida.');
     rendering = true;
+    let macroGroq = false;
     try {
       const folder = join(dataDir, 'cv');
       const pdf = parsed.data.groq
         ? await renderPdf(folder, item, photo, (used) => {
+            macroGroq = used;
             reply.header('X-CV-Selection', used ? 'groq' : 'local');
           })
         : await renderPdf(folder, item, photo);
-      const version = archive(db, ref, photo, pdf);
+      const version = archive(db, ref, photo, pdf, {
+        status: 'approved',
+        method: macroGroq ? 'groq_selection' : 'local',
+        ...(macroGroq ? { model: GROQ_MODEL } : {}),
+        templateVersion: 2,
+      });
       return reply
         .header('X-CV-Version', JSON.stringify(version))
         .type('application/pdf')

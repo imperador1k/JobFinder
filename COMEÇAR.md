@@ -7,18 +7,18 @@ git pull --ff-only origin main
 npm start
 ```
 
-O primeiro arranque instala as dependências, prepara o Chromium para os PDFs e atualiza a base de dados. Se já tiveres dados, guarda uma cópia privada antes de atualizar. Abre http://127.0.0.1:5173 e mantém o terminal aberto. Usa Ctrl+C para parar.
+O primeiro arranque instala as dependências, prepara o Chromium para os PDFs e atualiza a base de dados. Se já tiveres dados, guarda uma cópia privada antes de atualizar. Esta versão acrescenta a migração 0005 ao histórico de CVs; se usares `npm run dev` ou o CLI diretamente, para a aplicação e executa `npm run db:migrate` antes de arrancar. Abre http://127.0.0.1:5173 e mantém o terminal aberto. Usa Ctrl+C para parar.
 
-1. Em **O meu CV**, preenche o nome, o email e os identificadores do GitHub e LinkedIn. Revê os resumos, competências e projetos. Guarda apenas afirmações verdadeiras. A fotografia opcional fica em `data/cv/photo.jpg`.
+1. Em **O meu CV**, preenche os dados pessoais, o perfil profissional, as competências, os projetos, a formação e os idiomas. Podes colar o URL completo do GitHub ou LinkedIn. Adiciona ou remove entradas e guarda apenas afirmações verdadeiras. A fotografia JPEG é opcional e podes carregá-la nessa secção.
 2. Em **Preferências**, escolhe as funções, os distritos e os horários. Ativa a pesquisa diária se quiseres. O processo tem de estar ligado.
 3. Clica em **Pesquisar vagas** ou em **+ Adicionar** para importar links e alertas de email. Revê os links reconhecidos. A aplicação guarda os endereços das vagas suportadas, sem os parâmetros de rastreio.
 4. Abre **Editar condições**, confirma a função e as competências e guarda. Se só tiveres um link sem informação sobre a função, o CV será genérico.
-5. Em **Gerar CV em PDF**, descarrega e revê o resultado. O histórico mantém cada versão associada ao anúncio. Usa o filtro **Com CV guardado** na lista pretendida para as encontrar.
+5. Na vaga, abre **Preparar CV**, escolhe o modo e gera a pré-visualização. Revê o PDF, o método e as lacunas face à vaga. Podes editar o conteúdo apenas para essa vaga e atualizar a pré-visualização. Clica em **Aprovar e guardar PDF** para arquivar a versão aprovada. O histórico mantém cada versão e o perfil principal nunca é alterado por edições da vaga.
 6. Usa **Abrir candidatura** para te candidatares manualmente. Seleciona **Candidatei-me** depois de submeteres. Um anúncio pode expirar mesmo com o link guardado.
 
 ## Groq opcional
 
-Num terminal privado, executa `npm run groq:setup`. Aguarda pelo pedido da chave e cola-a aí. O terminal não mostra os caracteres. Confirma com Enter ou cancela com Ctrl+C. Nunca escrevas a chave no comando nem no chat. Executa `npm run groq:check` para fazer um teste com dados fictícios. Este pedido usa a tua quota. Sem chave, a seleção de projetos funciona localmente.
+Num terminal privado, executa `npm run groq:setup`. Aguarda pelo pedido da chave e cola-a aí. O terminal não mostra os caracteres. Confirma com Enter ou cancela com Ctrl+C. Nunca escrevas a chave no comando nem no chat. Executa `npm run groq:check` para fazer um teste com dados fictícios. Este pedido usa a tua quota. Sem chave, a seleção de projetos funciona localmente. Na vaga podes escolher seleção local, seleção Groq (apenas códigos) ou redação assistida (factos aprovados com consentimento; fica rascunho até aprovares).
 
 O ITJobs continua em pausa. A pesquisa automática cobre seis empresas do SmartRecruiters, quatro da Greenhouse e vagas remotas de vários empregadores na Jobicy. Em **Função**, escolhe uma área para atualizar também os atalhos dos portais. Usa **Todas as funções** para incluir ofertas fora das tuas preferências. Confirma sempre se podes trabalhar a partir de Portugal. Consulta o README para conheceres os limites e a configuração.
 

@@ -1,5 +1,6 @@
 import { registerProfile } from './profile.route.ts';
 import { registerCv } from './cv.route.ts';
+import { registerCvStructured } from './cv.structured.route.ts';
 import { registerDiscovery } from './discovery.route.ts';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyBaseLogger, type FastifyError, type FastifyInstance } from 'fastify';
@@ -67,6 +68,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   registerDiscovery(app, db, now);
   registerProfile(app, deps.dataDir);
   registerCv(app, db, deps.dataDir);
+  registerCvStructured(app, db, deps.dataDir);
   registerHealthRoute(app, { db, version, now });
   return app;
 }

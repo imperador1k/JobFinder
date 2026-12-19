@@ -166,7 +166,15 @@ export type Match = {
   questions: string[];
   exclusions: string[];
 };
-export type CvVersion = { id: number; created: number; photo: boolean };
+export type CvVersion = {
+  id: number;
+  created: number;
+  photo: boolean;
+  status: 'draft' | 'approved';
+  method: 'local' | 'groq_selection' | 'groq_assisted';
+  model?: string | null;
+  templateVersion: number;
+};
 export type Opportunity = Reference & {
   applicationUrl?: string;
   versions?: CvVersion[];
