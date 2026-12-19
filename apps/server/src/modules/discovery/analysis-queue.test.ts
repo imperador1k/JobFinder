@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest';
 import { openDatabase, type Database } from '../../database/client.ts';
 import { runMigrations } from '../../database/migrations.ts';
 import { opportunityAnalyses, opportunities } from '../../database/schema.ts';
+import { FACTS_VERSION } from '../facts/facts.ts';
 import { DescriptionFailure } from './analyse.ts';
 import {
   analysisSummary,
@@ -105,6 +106,49 @@ test('preserves manual corrections and rotates sources fairly', async () => {
   const stored = JSON.parse(db.orm.select().from(opportunities)
     .where(eq(opportunities.key, 'BoschGroup:1')).get()!.details) as typeof emptyDetails;
   expect(stored.hours).toBe('fixed');
+});
+
+test('reprocesses outdated analyses without losing manual corrections', async () => {
+  const ref = { source: 'PagerDuty', id: '4' } as const;
+  const key = addOpportunity(ref);
+  enqueueAnalysis(db, ref, 1_000);
+  db.orm.update(opportunities).set({
+    state: 'saved',
+    details: JSON.stringify({ ...emptyDetails, hours: 'fixed' }),
+  }).where(eq(opportunities.key, key)).run();
+  db.orm.update(opportunityAnalyses).set({
+    status: 'analysed',
+    extractorVersion: FACTS_VERSION - 1,
+    manualInformation: true,
+    manualFields: ['hours'],
+  }).where(eq(opportunityAnalyses.opportunityKey, key)).run();
+
+  expect(backfillAnalysisQueue(db, 2_000)).toBe(0);
+  expect(db.orm.select().from(opportunityAnalyses)
+    .where(eq(opportunityAnalyses.opportunityKey, key)).get())
+    .toMatchObject({ status: 'pending', manualInformation: true, manualFields: ['hours'] });
+
+  await processAnalysisBatch(
+    db,
+    () => 2_000,
+    controller(),
+    1,
+    async () => ({
+      hints: { ...hints, conditions: ['SHIFT_WORK'] },
+      coverage: 100,
+      descriptionComplete: true,
+    }),
+  );
+  expect(db.orm.select().from(opportunities).where(eq(opportunities.key, key)).get())
+    .toMatchObject({ state: 'saved', details: JSON.stringify({ ...emptyDetails, hours: 'fixed' }) });
+  expect(db.orm.select().from(opportunityAnalyses)
+    .where(eq(opportunityAnalyses.opportunityKey, key)).get())
+    .toMatchObject({
+      status: 'analysed',
+      extractorVersion: FACTS_VERSION,
+      manualInformation: true,
+      manualFields: ['hours'],
+    });
 });
 
 test('persists bounded retry state across restart and honors Retry-After', async () => {

@@ -94,6 +94,22 @@ interface Sentence {
   section: Section;
 }
 
+function sectionHeading(content: string): Section | undefined {
+  let match: { section: Section; length: number } | undefined;
+  for (const [section, cues] of Object.entries(SECTION_WORDS) as [Section, readonly string[]][]) {
+    for (const cue of cues) {
+      if (
+        cue.length > (match?.length ?? 0) &&
+        content.startsWith(cue) &&
+        !WORD_CHARACTER.test(content[cue.length] ?? ' ')
+      ) {
+        match = { section, length: cue.length };
+      }
+    }
+  }
+  return match?.section;
+}
+
 /** Splits the text into sentences and notes the heading each one is under. */
 function readSentences(text: string): Sentence[] {
   const sentences: Sentence[] = [];
@@ -101,9 +117,7 @@ function readSentences(text: string): Sentence[] {
   let lineStart = 0;
   for (const line of text.split('\n')) {
     const content = line.replace(/^[\s\-•*·>]+|[\s:]+$/g, '');
-    const heading = (Object.keys(SECTION_WORDS) as (keyof typeof SECTION_WORDS)[]).find((name) =>
-      SECTION_WORDS[name].some((cue) => content.startsWith(cue) && !WORD_CHARACTER.test(content[cue.length] ?? ' ')),
-    );
+    const heading = sectionHeading(content);
     if (heading !== undefined && (content.length <= 60 || /^[^.!?]{1,60}:/.test(line.trim().replace(/^[\-•*·]\s*/, '')))) {
       section = heading;
     }

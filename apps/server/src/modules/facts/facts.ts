@@ -7,7 +7,7 @@ import {
 } from './taxonomy.ts';
 
 /** Changes whenever the extraction changes, so that older facts can be told apart. */
-export const FACTS_VERSION = 2;
+export const FACTS_VERSION = 3;
 
 export const MAX_EXPERIENCE_YEARS = 30;
 export const SALARY_RANGE = { min: 5_000, max: 1_000_000 } as const;

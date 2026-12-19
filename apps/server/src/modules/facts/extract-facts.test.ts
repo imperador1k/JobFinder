@@ -3,6 +3,8 @@ import { describe, expect, test } from 'vitest';
 import { completenessOf, extractFacts, MAX_TEXT_LENGTH } from './extract-facts.ts';
 import { jobFactsSchema, UNKNOWN_FACTS } from './facts.ts';
 import * as taxonomy from './taxonomy.ts';
+import { defaults, emptyDetails } from '@jobfinder/shared';
+import { evaluate } from '../discovery/match.ts';
 
 const extract = (title: string, description = '') => extractFacts({ title, description });
 
@@ -122,6 +124,163 @@ test('preferred years never become a hard requirement and separate work areas ar
   });
   const preferred = extract('Support Engineer', 'Nice to have:\n5+ years of experience in IT support.');
   expect(preferred.experienceRequirements[0]?.requirement).toBe('PREFERRED');
+});
+
+const sectionHeadingCases: readonly [string, 'REQUIRED' | 'PREFERRED'][] = [
+  ['basic qualifications', 'REQUIRED'],
+  ['minimum qualifications', 'REQUIRED'],
+  ['required qualifications', 'REQUIRED'],
+  ['essential qualifications', 'REQUIRED'],
+  ['minimum requirements', 'REQUIRED'],
+  ['required experience', 'REQUIRED'],
+  ['mandatory requirements', 'REQUIRED'],
+  ['essential requirements', 'REQUIRED'],
+  ['requisitos obrigatórios', 'REQUIRED'],
+  ['requisitos mínimos', 'REQUIRED'],
+  ['qualificações obrigatórias', 'REQUIRED'],
+  ['qualificações mínimas', 'REQUIRED'],
+  ['preferred qualifications', 'PREFERRED'],
+  ['preferred experience', 'PREFERRED'],
+  ['desirable qualifications', 'PREFERRED'],
+  ['additional qualifications', 'PREFERRED'],
+  ['nice to have', 'PREFERRED'],
+  ['bonus points', 'PREFERRED'],
+  ['requisitos preferenciais', 'PREFERRED'],
+  ['competências valorizadas', 'PREFERRED'],
+  ['qualificações preferenciais', 'PREFERRED'],
+];
+
+test.each(sectionHeadingCases)('classifies experience under %j as %s in a complete description', (heading, requirement) => {
+  const description = [
+    'A fictional systems team supports services used across Portugal.',
+    '',
+    heading.toUpperCase(),
+    '',
+    '5+ years of experience in systems administration.',
+    '',
+    'Responsibilities',
+    '',
+    'Maintain reliable systems and document operational procedures.',
+    '',
+    'What we offer',
+    '',
+    'A training budget and a supportive team.',
+  ].join('\n');
+  const facts = extract('Systems Administrator', description);
+  expect(facts.experienceRequirements).toEqual([
+    { area: 'SYSTEMS_ADMINISTRATION', min: 5, max: null, requirement },
+  ]);
+});
+
+test('separates mandatory and preferred experience in a complete multi-section description', () => {
+  const description = [
+    'A fictional infrastructure team keeps public services available.',
+    '',
+    'BASIC QUALIFICATIONS',
+    '',
+    '5+ years of experience in an IT support environment.',
+    '3-5+ years of experience in a systems administration/engineering role.',
+    '',
+    'PREFERRED QUALIFICATIONS',
+    '',
+    'Experience with additional automation tools.',
+    '',
+    'ABOUT THE TEAM',
+    '',
+    'Team members share 5+ years of experience in incident response.',
+    '',
+    'RESPONSIBILITIES',
+    '',
+    'Maintain monitoring systems and communicate clearly.',
+  ].join('\n');
+  const facts = extract('Systems Administrator', description);
+  expect(facts.experienceRequirements).toEqual([
+    { area: 'GENERAL', min: 5, max: null, requirement: 'UNKNOWN' },
+    { area: 'IT_SUPPORT', min: 5, max: null, requirement: 'REQUIRED' },
+    { area: 'SYSTEMS_ADMINISTRATION', min: 3, max: 5, requirement: 'REQUIRED' },
+  ]);
+  expect(evaluate({
+    ...emptyDetails,
+    role: 'SYSTEMS_ADMINISTRATION',
+    experienceRequirements: facts.experienceRequirements,
+  }, defaults)).toMatchObject({
+    status: 'excluded',
+    exclusions: ['Exige quatro ou mais anos de experiência profissional'],
+  });
+});
+
+test('five preferred years are not excluded', () => {
+  const description = [
+    'A fictional service team supports internal systems.',
+    '',
+    'PREFERRED QUALIFICATIONS',
+    '',
+    '5+ years of experience in systems administration.',
+    '',
+    'About the team',
+    '',
+    'We value careful documentation and collaboration.',
+  ].join('\n');
+  const facts = extract('Systems Administrator', description);
+  expect(facts.experienceRequirements).toEqual([
+    { area: 'SYSTEMS_ADMINISTRATION', min: 5, max: null, requirement: 'PREFERRED' },
+  ]);
+  expect(evaluate({
+    ...emptyDetails,
+    role: 'SYSTEMS_ADMINISTRATION',
+    experienceRequirements: facts.experienceRequirements,
+  }, defaults).status).not.toBe('excluded');
+});
+
+test('one required year remains distinct from five preferred years', () => {
+  const description = [
+    'A fictional operations team supports a growing platform.',
+    '',
+    'MINIMUM QUALIFICATIONS',
+    '',
+    '1 year of experience in IT support.',
+    '',
+    'DESIRABLE QUALIFICATIONS',
+    '',
+    '5+ years of experience in systems administration.',
+    '',
+    'What we offer',
+    '',
+    'Mentoring and professional development.',
+  ].join('\n');
+  const facts = extract('Systems Administrator', description);
+  expect(facts.experienceRequirements).toEqual([
+    { area: 'IT_SUPPORT', min: 1, max: null, requirement: 'REQUIRED' },
+    { area: 'SYSTEMS_ADMINISTRATION', min: 5, max: null, requirement: 'PREFERRED' },
+  ]);
+  expect(evaluate({
+    ...emptyDetails,
+    role: 'SYSTEMS_ADMINISTRATION',
+    experienceRequirements: facts.experienceRequirements,
+  }, defaults)).toMatchObject({ status: 'stretch', eligibility: 'stretch', exclusions: [] });
+});
+
+test('experience in an unclassified section stays unknown rather than becoming mandatory', () => {
+  const description = [
+    'A fictional team is hiring a systems administrator.',
+    '',
+    'ABOUT THE ROLE',
+    '',
+    '5+ years of experience in an IT environment may be useful context.',
+    '',
+    'Benefits',
+    '',
+    'Flexible working hours and a training allowance.',
+  ].join('\n');
+  const facts = extract('Systems Administrator', description);
+  expect(facts.experienceRequirements).toEqual([
+    { area: 'GENERAL', min: 5, max: null, requirement: 'UNKNOWN' },
+  ]);
+  expect(evaluate({
+    ...emptyDetails,
+    role: 'SYSTEMS_ADMINISTRATION',
+    experienceRequirements: facts.experienceRequirements,
+  }, defaults).status).not.toBe('excluded');
 });
 
 describe('unknown words', () => {
