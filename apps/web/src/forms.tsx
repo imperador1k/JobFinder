@@ -92,11 +92,29 @@ const labels: Record<string, string> = {
   CLOUD: 'Cloud',
   NETWORKING: 'Redes',
   SECURITY: 'Segurança',
+  OTHER: 'Outra área',
   REQUIRED: 'Obrigatória',
   PREFERRED: 'Preferida',
   OPTIONAL: 'Opcional',
+  MENTIONED: 'Mencionada',
 };
 export const label = (s: string) => labels[s] ?? s[0] + s.slice(1).toLowerCase().replaceAll('_', ' ');
+
+export function formatYears(min: number, max: number | null): string {
+  if (max === null) return `${min}+ ${min === 1 ? 'ano' : 'anos'}`;
+  if (max === min) return `${min} ${min === 1 ? 'ano' : 'anos'}`;
+  return `${min}–${max} anos`;
+}
+
+/** Human-readable extracted experience; preferred/optional/unknown never become mandatory. */
+export function experienceSummary(details: Pick<Details, 'experienceRequirements' | 'yearsRequired'>): string[] {
+  if (details.experienceRequirements.length > 0)
+    return details.experienceRequirements.map(
+      ({ area, min, max, requirement }) => `${label(requirement)} · ${label(area)}: ${formatYears(min, max)}`,
+    );
+  if (details.yearsRequired !== null) return [`Obrigatória · ${formatYears(details.yearsRequired, null)}`];
+  return [];
+}
 
 function Multiple<T extends string>({
   name,
@@ -327,15 +345,36 @@ export function Edit({
       }}
     >
       <h2>Condições da vaga</h2>
+      {experienceSummary(d).length > 0 && (
+        <section className="hints">
+          <b>Experiência extraída do anúncio</b>
+          {experienceSummary(d).map((text) => (
+            <p key={text}>{text}</p>
+          ))}
+          <p>Requisitos preferidos, opcionais ou por confirmar não contam como obrigatórios.</p>
+        </section>
+      )}
       {canAnalyse(reference.source) && !hints && (
         <button type="button" className="plain" disabled={pending} onClick={analyse}>
           {pending ? 'A ler o anúncio…' : 'Analisar descrição'}
         </button>
       )}
       {canAnalyseWithAi(reference.source) && (
-        <button type="button" className="plain" disabled={aiPending} onClick={analyseAi}>
+        <button
+          type="button"
+          className="plain"
+          disabled={aiPending}
+          title="Opcional: envia apenas o texto público da vaga e evidências aprovadas do perfil para a Groq."
+          onClick={analyseAi}
+        >
           {aiPending ? 'A avaliar com IA…' : 'Avaliar com IA'}
         </button>
+      )}
+      {canAnalyseWithAi(reference.source) && (
+        <p>
+          A avaliação com IA é opcional e só é enviada para a Groq se clicares em «Avaliar com IA». A análise local
+          nunca sai do servidor.
+        </p>
       )}
       {issue && <p role="alert">{issue}</p>}
       {aiAssessment && (
@@ -390,11 +429,17 @@ export function Edit({
             <div>
               {hints.experienceRequirements.map((requirement) => (
                 <p key={`${requirement.area}:${requirement.min}:${requirement.max}:${requirement.requirement}`}>
-                  Experiência {label(requirement.requirement)} · {label(requirement.area)} · {requirement.min}
-                  {requirement.max === null ? '+' : '–' + requirement.max} ano(s)
+                  Experiência {label(requirement.requirement)} · {label(requirement.area)} ·{' '}
+                  {formatYears(requirement.min, requirement.max)}
                 </p>
               ))}
             </div>
+          )}
+          {hints.experienceRequirements.length === 0 && hints.experience && (
+            <p>
+              Experiência mencionada · {formatYears(hints.experience.min, hints.experience.max)} (classificação por
+              confirmar)
+            </p>
           )}
           {!!hints.models.length && (
             <p>Regime mencionado · {hints.models.map((m) => label(m.toLowerCase())).join(', ')}</p>
@@ -405,7 +450,10 @@ export function Edit({
           )}
         </section>
       )}
-      <p>Confirma no anúncio os dados sugeridos. Mantém em aberto tudo o que não estiver explícito.</p>
+      <p>
+        Confirma no anúncio os dados sugeridos. Mantém em aberto tudo o que não estiver explícito. Alterar «Anos
+        profissionais exigidos» substitui a lista de requisitos de experiência por um requisito obrigatório geral.
+      </p>
       <div className="fields">
         {field('role', 'Função', ROLES, true)}
         {field('seniority', 'Nível', SENIORITIES)}
@@ -414,7 +462,7 @@ export function Edit({
         {field('portugal', 'Aceita trabalho em Portugal?', answers)}
         {field('finalYear', 'Aceita finalistas?', answers)}
         <label>
-          Anos profissionais exigidos
+          Anos profissionais exigidos (obrigatórios)
           <input
             type="number"
             min="0"

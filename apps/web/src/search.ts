@@ -1,4 +1,4 @@
-import type { Opportunity, Preferences } from '@jobfinder/shared';
+import { requiredExperience, type Opportunity, type Preferences } from '@jobfinder/shared';
 
 const keywords: Record<string, string> = {
   LINUX_ADMINISTRATION: 'Linux',
@@ -81,4 +81,100 @@ export function publishedToday(o: Opportunity, now: number): boolean {
       day: '2-digit',
     }).format(value);
   return lisbonDate(timestamp) === lisbonDate(now);
+}
+
+export type EvaluationFilter =
+  | 'best'
+  | 'all'
+  | 'growth'
+  | 'needs_confirmation'
+  | 'incomplete'
+  | 'excluded'
+  | 'pending_analysis'
+  | 'recommended'
+  | 'good_match'
+  | 'not_recommended'
+  | 'today'
+  | 'pdf'
+  | 'closed';
+
+export type ExperienceFilter = 'any' | 'within' | 'above' | 'four_plus' | 'unknown';
+
+/** Evaluation filters always keep closed vacancies out unless the filter asks for them. */
+export function matchesEvaluation(filter: EvaluationFilter, o: Opportunity, now: number): boolean {
+  const closed = !!o.closedAt;
+  if (filter === 'closed') return closed;
+  if (filter === 'all') return true;
+  if (closed) return false;
+  switch (filter) {
+    case 'best':
+      return o.match.status === 'recommended' || o.match.status === 'good_match';
+    case 'growth':
+      return o.match.status === 'stretch';
+    case 'needs_confirmation':
+      return o.match.status === 'review_required' || o.analysis?.status === 'manual_review';
+    case 'incomplete':
+      return o.match.status === 'incomplete' || o.analysis?.status === 'partial';
+    case 'excluded':
+      return o.match.status === 'excluded';
+    case 'pending_analysis':
+      return ['pending', 'processing', 'retry_scheduled'].includes(o.analysis?.status ?? '');
+    case 'recommended':
+      return o.match.status === 'recommended';
+    case 'good_match':
+      return o.match.status === 'good_match';
+    case 'not_recommended':
+      return o.match.status === 'not_recommended';
+    case 'today':
+      return publishedToday(o, now);
+    case 'pdf':
+      return !!o.versions?.length;
+  }
+  return false;
+}
+
+/** Preferred, optional and unclassified experience never counts as mandatory. */
+export function matchesExperience(filter: ExperienceFilter, o: Opportunity, years: number): boolean {
+  const required = requiredExperience(o.details);
+  switch (filter) {
+    case 'any':
+      return true;
+    case 'within':
+      return (
+        required.kind === 'none' ||
+        (required.kind === 'known' && !required.unknown && required.min <= years)
+      );
+    case 'above':
+      return required.kind === 'known' && required.min > years;
+    case 'four_plus':
+      return required.kind === 'known' && required.min >= 4;
+    case 'unknown':
+      return required.kind === 'unknown' || (required.kind === 'known' && required.unknown);
+  }
+  return false;
+}
+
+export type OpportunityFilters = {
+  state: Opportunity['state'];
+  evaluation: EvaluationFilter;
+  experience: ExperienceFilter;
+  role: string;
+  query: string;
+};
+
+export function filterOpportunities(
+  items: readonly Opportunity[],
+  filters: OpportunityFilters,
+  preferences: Preferences,
+  label: (s: string) => string,
+  now: number,
+): Opportunity[] {
+  return items.filter(
+    (o) =>
+      o.state === filters.state &&
+      matchesEvaluation(filters.evaluation, o, now) &&
+      matchesExperience(filters.experience, o, preferences.years) &&
+      matchesRole(filters.role, o, preferences) &&
+      matchesQuery(filters.query, o, label),
+  );
 }

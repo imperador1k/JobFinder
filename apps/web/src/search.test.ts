@@ -1,6 +1,15 @@
 import { expect, test } from 'vitest';
 import { defaults, emptyDetails, type Opportunity } from '@jobfinder/shared';
-import { matchesQuery, matchesRole, portals, publishedToday } from './search.ts';
+import {
+  filterOpportunities,
+  matchesEvaluation,
+  matchesExperience,
+  matchesQuery,
+  matchesRole,
+  portals,
+  publishedToday,
+  type OpportunityFilters,
+} from './search.ts';
 const item: Opportunity = {
   source: 'Cloudflare',
   id: '1',
@@ -40,4 +49,146 @@ test('published today follows Europe/Lisbon date', () => {
   const now = Date.parse('2026-12-19T23:30:00Z');
   expect(publishedToday({ ...item, published: Date.parse('2026-12-19T12:00:00Z') }, now)).toBe(true);
   expect(publishedToday({ ...item, published: Date.parse('2026-12-18T23:30:00Z') }, now)).toBe(false);
+});
+
+type Requirement = 'REQUIRED' | 'PREFERRED' | 'OPTIONAL' | 'UNKNOWN';
+const requirement = (min: number, level: Requirement): Opportunity['details']['experienceRequirements'] => [
+  { area: 'GENERAL', min, max: null, requirement: level },
+];
+const make = (
+  status: Opportunity['match']['status'],
+  details: Partial<Opportunity['details']> = {},
+  extra: Partial<Opportunity> = {},
+): Opportunity => ({
+  ...item,
+  details: { ...item.details, ...details },
+  match: { ...item.match, status },
+  ...extra,
+});
+const labels = (s: string) => s;
+
+test('best matches include only recommended or good matches and exclude closed jobs', () => {
+  for (const status of ['recommended', 'good_match'] as const)
+    expect(matchesEvaluation('best', make(status), 0)).toBe(true);
+  for (const status of ['stretch', 'review_required', 'incomplete', 'excluded', 'not_recommended'] as const)
+    expect(matchesEvaluation('best', make(status), 0)).toBe(false);
+  expect(matchesEvaluation('best', make('recommended', {}, { closedAt: 10 }), 0)).toBe(false);
+  expect(matchesEvaluation('all', make('recommended', {}, { closedAt: 10 }), 0)).toBe(true);
+  expect(matchesEvaluation('growth', make('stretch'), 0)).toBe(true);
+  expect(matchesEvaluation('growth', make('review_required'), 0)).toBe(false);
+  expect(matchesEvaluation('closed', make('stretch', {}, { closedAt: 10 }), 0)).toBe(true);
+});
+
+test('a five-year mandatory requirement is excluded from best matches for a zero-year profile but reachable', () => {
+  const five = make('excluded', { experienceRequirements: requirement(5, 'REQUIRED'), yearsRequired: 5 });
+  const profile = { ...defaults, years: 0 };
+  const run = (filters: Partial<OpportunityFilters>) =>
+    filterOpportunities(
+      [five],
+      { state: 'new', evaluation: 'all', experience: 'any', role: 'preferred', query: '', ...filters },
+      profile,
+      labels,
+      0,
+    );
+  expect(matchesEvaluation('best', five, 0)).toBe(false);
+  expect(matchesExperience('within', five, 0)).toBe(false);
+  expect(matchesExperience('above', five, 0)).toBe(true);
+  expect(matchesExperience('four_plus', five, 0)).toBe(true);
+  expect(matchesExperience('unknown', five, 0)).toBe(false);
+  expect(run({ evaluation: 'best' })).toEqual([]);
+  expect(run({ evaluation: 'excluded' })).toEqual([five]);
+  expect(run({ experience: 'within' })).toEqual([]);
+  expect(run({ experience: 'above' })).toEqual([five]);
+  expect(run({ experience: 'four_plus' })).toEqual([five]);
+});
+
+test('preferred and optional five-year experience is not mandatory, excluded or unknown', () => {
+  const profile = { ...defaults, years: 0 };
+  for (const level of ['PREFERRED', 'OPTIONAL'] as const) {
+    const job = make('recommended', { experienceRequirements: requirement(5, level), yearsRequired: null });
+    expect(matchesExperience('within', job, 0)).toBe(true);
+    expect(matchesExperience('above', job, 0)).toBe(false);
+    expect(matchesExperience('four_plus', job, 0)).toBe(false);
+    expect(matchesExperience('unknown', job, 0)).toBe(false);
+    expect(
+      filterOpportunities(
+        [job],
+        { state: 'new', evaluation: 'best', experience: 'within', role: 'preferred', query: '' },
+        profile,
+        labels,
+        0,
+      ),
+    ).toEqual([job]);
+  }
+});
+
+test('unanalysed and unconfirmed experience stays unknown and is never treated as required', () => {
+  const unanalysed = make('incomplete', { experienceRequirements: [], yearsRequired: null });
+  const unconfirmed = make('review_required', {
+    experienceRequirements: requirement(5, 'UNKNOWN'),
+    yearsRequired: null,
+  });
+  const mixed = make('review_required', {
+    experienceRequirements: [
+      { area: 'IT_SUPPORT', min: 2, max: null, requirement: 'REQUIRED' },
+      { area: 'GENERAL', min: 5, max: null, requirement: 'UNKNOWN' },
+    ],
+    yearsRequired: null,
+  });
+  for (const job of [unanalysed, unconfirmed]) {
+    expect(matchesExperience('unknown', job, 0)).toBe(true);
+    expect(matchesExperience('within', job, 0)).toBe(false);
+    expect(matchesExperience('above', job, 0)).toBe(false);
+    expect(matchesExperience('four_plus', job, 0)).toBe(false);
+  }
+  expect(matchesExperience('unknown', mixed, 0)).toBe(true);
+  expect(matchesExperience('within', mixed, 0)).toBe(false);
+  expect(matchesExperience('above', mixed, 0)).toBe(true);
+  expect(matchesExperience('four_plus', mixed, 0)).toBe(false);
+});
+
+test('experience filter combines with state, role, text search and closed jobs', () => {
+  const fiveNew = make(
+    'excluded',
+    { role: 'BACKEND_DEVELOPMENT', skills: ['LINUX'], experienceRequirements: requirement(5, 'REQUIRED'), yearsRequired: 5 },
+    { id: '1', state: 'new' },
+  );
+  const twoSaved = make(
+    'stretch',
+    { role: 'BACKEND_DEVELOPMENT', skills: ['LINUX'], experienceRequirements: requirement(2, 'REQUIRED'), yearsRequired: 2 },
+    { id: '2', state: 'saved' },
+  );
+  const fiveClosed = make(
+    'excluded',
+    { role: 'BACKEND_DEVELOPMENT', skills: ['LINUX'], experienceRequirements: requirement(5, 'REQUIRED'), yearsRequired: 5 },
+    { id: '3', state: 'new', closedAt: 10 },
+  );
+  const preferredNew = make(
+    'recommended',
+    { role: 'BACKEND_DEVELOPMENT', skills: ['LINUX'], experienceRequirements: requirement(5, 'PREFERRED'), yearsRequired: null },
+    { id: '4', state: 'new' },
+  );
+  const otherRole = make(
+    'recommended',
+    { role: 'FRONTEND_DEVELOPMENT', skills: ['REACT'], experienceRequirements: requirement(1, 'REQUIRED'), yearsRequired: 1 },
+    { id: '5', state: 'new' },
+  );
+  const items = [fiveNew, twoSaved, fiveClosed, preferredNew, otherRole];
+  const profile = { ...defaults, years: 0 };
+  const run = (filters: Partial<OpportunityFilters>) =>
+    filterOpportunities(
+      items,
+      { state: 'new', evaluation: 'all', experience: 'any', role: 'preferred', query: '', ...filters },
+      profile,
+      labels,
+      0,
+    );
+  expect(run({ experience: 'four_plus', query: 'linux backend' })).toEqual([fiveNew, fiveClosed]);
+  expect(run({ experience: 'above', query: 'linux backend' })).toEqual([fiveNew, fiveClosed]);
+  expect(run({ state: 'saved', experience: 'above', query: 'linux backend' })).toEqual([twoSaved]);
+  expect(run({ evaluation: 'closed', experience: 'four_plus' })).toEqual([fiveClosed]);
+  expect(run({ experience: 'within', query: 'linux backend' })).toEqual([preferredNew]);
+  expect(run({ evaluation: 'best', experience: 'within', query: 'linux backend' })).toEqual([preferredNew]);
+  expect(run({ role: 'FRONTEND_DEVELOPMENT', query: 'react' })).toEqual([otherRole]);
+  expect(run({ query: 'linux backend' })).toEqual([fiveNew, fiveClosed, preferredNew]);
 });

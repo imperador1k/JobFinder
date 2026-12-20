@@ -171,6 +171,37 @@ export const detailsSchema = z.strictObject({
   finalYear: z.enum(answers),
 });
 export type Details = z.infer<typeof detailsSchema>;
+
+/**
+ * Mandatory professional experience taken only from REQUIRED requirements
+ * (or the legacy single value when there are no structured requirements).
+ * Preferred, optional and unclassified entries never become mandatory.
+ */
+export type RequiredExperience =
+  | { kind: 'known'; min: number; unknown: boolean }
+  | { kind: 'none' }
+  | { kind: 'unknown' };
+
+export function requiredExperience(
+  details: Pick<Details, 'experienceRequirements' | 'yearsRequired'>,
+): RequiredExperience {
+  const entries = details.experienceRequirements;
+  if (entries.length > 0) {
+    const required = entries.filter(({ requirement }) => requirement === 'REQUIRED');
+    if (required.length > 0)
+      return {
+        kind: 'known',
+        min: Math.max(...required.map(({ min }) => min)),
+        unknown: entries.some(({ requirement }) => requirement === 'UNKNOWN'),
+      };
+    if (entries.some(({ requirement }) => requirement === 'UNKNOWN')) return { kind: 'unknown' };
+    return { kind: 'none' };
+  }
+  return details.yearsRequired === null
+    ? { kind: 'unknown' }
+    : { kind: 'known', min: details.yearsRequired, unknown: false };
+}
+
 export const emptyDetails: Details = {
   role: null,
   seniority: 'UNKNOWN',

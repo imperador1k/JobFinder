@@ -23,6 +23,7 @@ import { discover, inbox, insert, keyOf, setPreferences } from '../modules/disco
 import {
   manualAnalysisFields,
   processAnalysisBatch,
+  requestAnalysis,
   scheduleReanalysis,
 } from '../modules/discovery/analysis-queue.ts';
 import { sendError } from './send-error.ts';
@@ -84,6 +85,26 @@ export function registerDiscovery(app: FastifyInstance, db: Database, now: () =>
         'internal_error',
         'Descrição indisponível. Confirma os dados no anúncio original.',
       );
+    }
+  });
+  app.post(root + '/analyse-item', async (req, reply) => {
+    const input = z.strictObject({ ref: referenceSchema }).safeParse(req.body);
+    if (!input.success || !canAnalyse(input.data.ref.source))
+      return sendError(reply, 400, 'invalid_request', 'Esta fonte não permite análise local da descrição.');
+    const key = keyOf(input.data.ref);
+    const exists = db.orm
+      .select({ key: opportunities.key })
+      .from(opportunities)
+      .where(eq(opportunities.key, key))
+      .get();
+    if (!exists) return sendError(reply, 404, 'not_found', 'Vaga desconhecida.');
+    try {
+      const at = now().getTime();
+      requestAnalysis(db, input.data.ref, at);
+      return await processAnalysisBatch(db, () => now().getTime(), AbortSignal.timeout(20000), 1, undefined, key);
+    } catch (error) {
+      req.log.error({ err: error }, 'Requested analysis failed');
+      return sendError(reply, 502, 'internal_error', 'Não foi possível analisar a descrição agora.');
     }
   });
   app.post(root + '/analyse-ai', async (req, reply) => {

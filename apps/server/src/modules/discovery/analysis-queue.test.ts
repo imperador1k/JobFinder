@@ -14,6 +14,7 @@ import {
   backfillAnalysisQueue,
   enqueueAnalysis,
   processAnalysisBatch,
+  requestAnalysis,
 } from './analysis-queue.ts';
 
 let folder: string;
@@ -217,4 +218,62 @@ test('caps Retry-After and stops transient failures after six attempts', async (
       expect(row).toMatchObject({ status: 'failed', failureReason: 'retry_exhausted' });
     }
   }
+});
+
+test('requestAnalysis requeues one job, preserves manual fields and can process only that key', async () => {
+  const target = { source: 'PagerDuty', id: '700' } as const;
+  const other = { source: 'PagerDuty', id: '701' } as const;
+  const targetKey = addOpportunity(target);
+  const otherKey = addOpportunity(other);
+  enqueueAnalysis(db, target, 1_000);
+  enqueueAnalysis(db, other, 1_000);
+  db.orm.update(opportunityAnalyses).set({
+    status: 'failed',
+    attemptCount: 6,
+    failureReason: 'retry_exhausted',
+    manualInformation: true,
+    manualFields: ['hours'],
+  }).where(eq(opportunityAnalyses.opportunityKey, targetKey)).run();
+
+  requestAnalysis(db, target, 2_000);
+  expect(db.orm.select().from(opportunityAnalyses)
+    .where(eq(opportunityAnalyses.opportunityKey, targetKey)).get())
+    .toMatchObject({
+      status: 'pending',
+      attemptCount: 0,
+      failureReason: null,
+      nextRetryAt: null,
+      manualInformation: true,
+      manualFields: ['hours'],
+    });
+
+  const order: string[] = [];
+  const result = await processAnalysisBatch(
+    db,
+    () => 2_000,
+    controller(),
+    5,
+    async (ref) => {
+      order.push(`${ref.source}:${ref.id}`);
+      return success();
+    },
+    targetKey,
+  );
+  expect(result).toMatchObject({ processed: 1, analysed: 1 });
+  expect(order).toEqual([targetKey]);
+  expect(db.orm.select().from(opportunityAnalyses)
+    .where(eq(opportunityAnalyses.opportunityKey, targetKey)).get())
+    .toMatchObject({ status: 'analysed', manualFields: ['hours'] });
+  expect(db.orm.select().from(opportunityAnalyses)
+    .where(eq(opportunityAnalyses.opportunityKey, otherKey)).get())
+    .toMatchObject({ status: 'pending', attemptCount: 0 });
+});
+
+test('requestAnalysis creates a pending row when the job was never queued', () => {
+  const ref = { source: 'Cloudflare', id: '702' } as const;
+  const key = addOpportunity(ref);
+  requestAnalysis(db, ref, 3_000);
+  expect(db.orm.select().from(opportunityAnalyses)
+    .where(eq(opportunityAnalyses.opportunityKey, key)).get())
+    .toMatchObject({ status: 'pending', source: 'Cloudflare', attemptCount: 0, failureReason: null });
 });

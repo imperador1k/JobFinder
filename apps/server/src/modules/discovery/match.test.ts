@@ -111,3 +111,33 @@ test('theory, travel, exams and practical classes have distinct consequences', (
   expect(commute.questions.join()).toContain('práticas');
   expect(commute.questions.join()).toContain('exame');
 });
+
+test('preferred five-year experience never blocks a zero-year recommendation', () => {
+  const result = evaluate(
+    {
+      ...ideal,
+      yearsRequired: null,
+      experienceRequirements: [{ area: 'IT_SUPPORT', min: 5, max: null, requirement: 'PREFERRED' }],
+    },
+    { ...defaults, years: 0 },
+  );
+  expect(result).toMatchObject({ status: 'recommended', score: 100, eligibility: 'eligible', exclusions: [] });
+  expect(result.questions.join()).not.toContain('Experiência obrigatória');
+});
+
+test('unknown experience stays unconfirmed and is never invented as a four-year requirement', () => {
+  const result = evaluate(
+    {
+      ...ideal,
+      yearsRequired: null,
+      experienceRequirements: [
+        { area: 'IT_SUPPORT', min: 2, max: null, requirement: 'REQUIRED' },
+        { area: 'GENERAL', min: 5, max: null, requirement: 'UNKNOWN' },
+      ],
+    },
+    { ...defaults, years: 0 },
+  );
+  expect(result).toMatchObject({ status: 'review_required', eligibility: 'unknown', exclusions: [] });
+  expect(result.questions).toContain('Confirmar experiência mínima');
+  expect(result.exclusions.join()).not.toContain('quatro ou mais');
+});

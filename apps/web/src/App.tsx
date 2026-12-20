@@ -1,10 +1,10 @@
 import { Resume } from './Resume.tsx';
 import { Cv } from './Cv.tsx';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { matchesQuery, matchesRole, portals, publishedToday } from './search.ts';
-import { defaults, ROLES, link, states, type Inbox, type Opportunity, type State } from '@jobfinder/shared';
+import { filterOpportunities, portals, publishedToday, type EvaluationFilter, type ExperienceFilter } from './search.ts';
+import { canAnalyse, defaults, ROLES, link, states, type Inbox, type Opportunity, type State } from '@jobfinder/shared';
 import { describeHealth, fetchHealth, type HealthView } from './health.ts';
-import { Profile, ImportLinks, Edit, label } from './forms.tsx';
+import { Profile, ImportLinks, Edit, experienceSummary, label } from './forms.tsx';
 
 const REFRESH_MS = 30000;
 const names = { new: 'Novas', saved: 'Guardadas', applied: 'Candidaturas', ignored: 'Ignoradas' };
@@ -19,6 +19,98 @@ const statuses = {
 };
 const date = (t: number) =>
   new Date(t).toLocaleDateString('pt-PT', { day: 'numeric', month: 'short', timeZone: 'Europe/Lisbon' });
+
+type AnalysisStatus = NonNullable<Opportunity['analysis']>['status'];
+const evaluationOptions: ReadonlyArray<{
+  value: EvaluationFilter;
+  label: string;
+  group: 'main' | 'explore';
+}> = [
+  { value: 'best', label: 'Melhores correspondências', group: 'main' },
+  { value: 'all', label: 'Todas as vagas (inclui encerradas)', group: 'main' },
+  { value: 'today', label: 'Publicadas hoje', group: 'main' },
+  { value: 'closed', label: 'Encerradas', group: 'main' },
+  { value: 'pdf', label: 'Com CV guardado', group: 'main' },
+  { value: 'growth', label: 'Progressão (exigem mais anos)', group: 'explore' },
+  { value: 'needs_confirmation', label: 'Requisitos por confirmar', group: 'explore' },
+  { value: 'incomplete', label: 'Informação incompleta', group: 'explore' },
+  { value: 'excluded', label: 'Excluídas / incompatíveis', group: 'explore' },
+  { value: 'pending_analysis', label: 'Análise de descrição pendente', group: 'explore' },
+  { value: 'recommended', label: 'Só excelentes oportunidades', group: 'explore' },
+  { value: 'good_match', label: 'Só boas oportunidades', group: 'explore' },
+  { value: 'not_recommended', label: 'Vale a pena tentar', group: 'explore' },
+];
+const evaluationLabels = Object.fromEntries(
+  evaluationOptions.map(({ value, label: text }) => [value, text]),
+) as Record<EvaluationFilter, string>;
+const evaluationHelp: Record<EvaluationFilter, string> = {
+  best: 'Apenas vagas recomendadas ou boas para o teu perfil e anos de experiência; progressão, requisitos por confirmar, incompletas e excluídas ficam nos outros filtros.',
+  all: 'Todas as vagas da lista, incluindo encerradas, incompletas e excluídas.',
+  today: 'Vagas publicadas ou adicionadas hoje (hora de Lisboa), excluindo encerradas.',
+  closed: 'Vagas marcadas como encerradas.',
+  pdf: 'Vagas com uma versão de CV guardada.',
+  growth:
+    'Vagas cujo requisito obrigatório exige mais anos do que os indicados no perfil (e menos de 4 anos), fora das melhores correspondências.',
+  needs_confirmation:
+    'Vagas com requisitos ou dados por confirmar, incluindo experiência por confirmar e análise manual.',
+  incomplete: 'Vagas com informação incompleta ou análise da descrição apenas parcial.',
+  excluded:
+    'Vagas excluídas por um requisito obrigatório, como 4+ anos de experiência ou horário incompatível.',
+  pending_analysis: 'Vagas cuja descrição ainda está na fila de análise.',
+  recommended: 'Vagas com pontuação recomendada (85 ou mais).',
+  good_match: 'Vagas com boa correspondência (65 a 84).',
+  not_recommended: 'Vagas avaliadas abaixo de 65 pontos.',
+};
+const experienceLabels: Record<ExperienceFilter, string> = {
+  any: 'Qualquer experiência',
+  within: 'Dentro dos meus anos',
+  above: 'Acima dos meus anos',
+  four_plus: 'Exige 4+ anos',
+  unknown: 'Por confirmar / não analisada',
+};
+function experienceHelp(filter: ExperienceFilter, years: number): string {
+  const unit = years === 1 ? 'ano' : 'anos';
+  switch (filter) {
+    case 'any':
+      return 'Sem filtro adicional de experiência exigida.';
+    case 'within':
+      return `Mostra vagas sem requisito obrigatório identificado ou com exigência obrigatória até ${years} ${unit}. Experiência preferida ou opcional não conta como obrigatória; requisitos por confirmar ficam no filtro «Por confirmar / não analisada».`;
+    case 'above':
+      return `Mostra vagas cujo requisito obrigatório excede os ${years} ${unit} do perfil; nunca são misturadas nas «Melhores correspondências».`;
+    case 'four_plus':
+      return 'Mostra vagas que exigem 4 ou mais anos de experiência obrigatória; ficam fora das «Melhores correspondências».';
+    case 'unknown':
+      return 'Mostra vagas com anos exigidos ainda não analisados ou por confirmar; não são tratados como requisito obrigatório.';
+  }
+  return '';
+}
+const analysisStatusLabels: Record<AnalysisStatus, string> = {
+  pending: 'Na fila de análise',
+  processing: 'A analisar',
+  analysed: 'Analisada',
+  partial: 'Análise parcial',
+  failed: 'Falhou',
+  unavailable: 'Indisponível nesta fonte',
+  retry_scheduled: 'Nova tentativa agendada',
+  manual_review: 'Confirmação manual necessária',
+};
+const failureLabels: Record<string, string> = {
+  unsupported_source: 'fonte não suportada',
+  provider_not_found: 'anúncio não encontrado no fornecedor',
+  provider_forbidden: 'acesso recusado pelo fornecedor',
+  provider_rate_limited: 'limite de pedidos do fornecedor atingido',
+  provider_unavailable: 'fornecedor indisponível',
+  invalid_response: 'resposta inválida do fornecedor',
+  empty_description: 'descrição vazia',
+  description_too_short: 'descrição curta; confirma os requisitos',
+  retry_exhausted: 'tentativas esgotadas',
+};
+const eligibilityLabels: Record<Opportunity['match']['eligibility'], string> = {
+  eligible: 'elegível sem exclusão',
+  stretch: 'progressão',
+  excluded: 'excluída',
+  unknown: 'elegibilidade por confirmar',
+};
 function Dialog({ close, children }: { close: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -85,7 +177,8 @@ async function request(path = '', method = 'GET', body?: unknown) {
 export function App() {
   const [box, setBox] = useState<Inbox>();
   const [tab, select] = useState<State>('new');
-  const [filter, choose] = useState('suitable');
+  const [filter, choose] = useState<EvaluationFilter>('best');
+  const [experience, setExperience] = useState<ExperienceFilter>('any');
   const [role, setRole] = useState('preferred');
   const [query, search] = useState('');
   const [panel, show] = useState<'resume' | 'profile' | 'links' | Opportunity | null>(null);
@@ -125,7 +218,8 @@ export function App() {
       if (path === '/links') {
         select('new');
         setRole('all');
-        choose('suitable');
+        choose('all');
+        setExperience('any');
         search('');
         limit(12);
       }
@@ -140,7 +234,15 @@ export function App() {
                 ? `${result.queued} vagas incompletas colocadas na fila.`
                 : path === '/retry-failed'
                   ? `${result.queued} análises falhadas colocadas novamente na fila.`
-            : 'Alterações guardadas.',
+                  : path === '/analyse-item'
+                    ? result.processed === 0
+                      ? 'Vaga colocada na fila de análise. O worker irá processá-la.'
+                      : result.analysed > 0
+                        ? 'Descrição analisada. Confirma os dados em «Editar condições».'
+                        : result.partial > 0
+                          ? 'Análise parcial. Confirma os dados em «Editar condições».'
+                          : 'Não foi possível analisar a descrição agora. A vaga ficou na fila para nova tentativa.'
+                    : 'Alterações guardadas.',
       );
       show(null);
     } catch (e) {
@@ -170,33 +272,14 @@ export function App() {
   };
   const preferences = box?.preferences ?? defaults;
   const sources = portals(role, preferences);
-  const rows = all
-    .filter(
-      (o) =>
-        o.state === tab &&
-        (filter === 'closed'
-          ? !!o.closedAt
-          : filter !== 'all' && !!o.closedAt
-            ? false
-            : filter === 'pdf'
-              ? !!o.versions?.length
-              : filter === 'today'
-                ? publishedToday(o, Date.now())
-                : filter === 'pending_analysis'
-                  ? ['pending', 'processing', 'retry_scheduled'].includes(o.analysis?.status ?? '')
-                  : filter === 'needs_confirmation'
-                    ? o.match.status === 'review_required' || o.analysis?.status === 'manual_review'
-                    : filter === 'incomplete'
-                      ? o.match.status === 'incomplete' || o.analysis?.status === 'partial'
-                      : filter === 'excluded'
-                        ? o.match.status === 'excluded'
-                        : filter === 'all'
-                          ? true
-                          : ['recommended', 'good_match', 'stretch', 'review_required'].includes(o.match.status)) &&
-        matchesRole(role, o, preferences) &&
-        matchesQuery(query, o, label),
-    )
-    .sort((a, b) => rank(b) - rank(a) || (b.published ?? b.added) - (a.published ?? a.added));
+  const now = Date.now();
+  const rows = filterOpportunities(
+    all,
+    { state: tab, evaluation: filter, experience, role, query },
+    preferences,
+    label,
+    now,
+  ).sort((a, b) => rank(b) - rank(a) || (b.published ?? b.added) - (a.published ?? a.added));
   const report = box?.report;
   const active = all.filter((o) => o.state === 'new' && o.match.status !== 'excluded');
   const today = active.filter((o) => publishedToday(o, Date.now()));
@@ -252,7 +335,8 @@ export function App() {
                 onClick={() => {
                   select(t);
                   setRole(t === 'new' ? 'preferred' : 'all');
-                  choose(t === 'new' ? 'suitable' : 'all');
+                  choose(t === 'new' ? 'best' : 'all');
+                  setExperience('any');
                   limit(12);
                   search('');
                 }}
@@ -298,6 +382,11 @@ export function App() {
               {box?.preferences.daily
                 ? `Próxima pesquisa · ${box.nextDiscoveryAt ? date(box.nextDiscoveryAt) + ' às ' + new Date(box.nextDiscoveryAt).toLocaleTimeString('pt-PT', { timeZone: 'Europe/Lisbon', hour: '2-digit', minute: '2-digit' }) : box.preferences.dailyTime ?? '07:00'} · Lisboa`
                 : 'Pesquisa manual'}
+            </p>
+            <p>
+              Em cada vaga, «Analisar descrição» corre a análise local na fila persistente e guarda apenas códigos
+              controlados; a descrição original não é guardada. Em «Editar condições», «Avaliar com IA» é opcional e só
+              envia dados quando o escolhes.
             </p>
             <div className="buttons">
               <button className="plain" disabled={busy || !box?.analysis.pending} onClick={() => act('/analyse-pending', 'POST')}>
@@ -385,28 +474,61 @@ export function App() {
             />
             <select
               aria-label="Avaliação"
+              title={evaluationHelp[filter]}
               value={filter}
               onChange={(e) => {
-                choose(e.target.value);
-                if (e.target.value === 'pdf') setRole('all');
+                const value = e.target.value as EvaluationFilter;
+                choose(value);
+                if (value === 'pdf') setRole('all');
                 limit(12);
               }}
             >
-              <option value="suitable">Recomendadas e por confirmar</option>
-              <option value="all">Todas</option>
-              <option value="today">Publicadas hoje</option>
-              <option value="closed">Encerradas</option>
-              <option value="pdf">Com CV guardado</option>
-              <option value="pending_analysis">Análise pendente</option>
-              <option value="needs_confirmation">Precisa de confirmação</option>
-              <option value="incomplete">Incompletas</option>
-              <option value="excluded">Excluídas</option>
-              {Object.entries(statuses).map(([v, n]) => (
-                <option key={v} value={v}>
-                  {n}
-                </option>
-              ))}
+              <optgroup label="Em destaque">
+                {evaluationOptions
+                  .filter(({ group }) => group === 'main')
+                  .map(({ value, label: text }) => (
+                    <option key={value} value={value}>
+                      {text}
+                    </option>
+                  ))}
+              </optgroup>
+              <optgroup label="Explorar">
+                {evaluationOptions
+                  .filter(({ group }) => group === 'explore')
+                  .map(({ value, label: text }) => (
+                    <option key={value} value={value}>
+                      {text}
+                    </option>
+                  ))}
+              </optgroup>
             </select>
+            <select
+              aria-label="Experiência exigida"
+              title={experienceHelp(experience, preferences.years)}
+              value={experience}
+              onChange={(e) => {
+                const value = e.target.value as ExperienceFilter;
+                setExperience(value);
+                if (filter === 'best' && ['above', 'four_plus', 'unknown'].includes(value)) choose('all');
+                limit(12);
+              }}
+            >
+              <option value="any">{experienceLabels.any}</option>
+              <option value="within">
+                {experienceLabels.within} ({preferences.years} {preferences.years === 1 ? 'ano' : 'anos'})
+              </option>
+              <option value="above">{experienceLabels.above}</option>
+              <option value="four_plus">{experienceLabels.four_plus}</option>
+              <option value="unknown">{experienceLabels.unknown}</option>
+            </select>
+          </div>
+          <div className="filterHelp">
+            <p>
+              <b>{evaluationLabels[filter]}:</b> {evaluationHelp[filter]}
+            </p>
+            <p>
+              <b>{experienceLabels[experience]}:</b> {experienceHelp(experience, preferences.years)}
+            </p>
           </div>
           {role === 'preferred' && (
             <p>
@@ -434,7 +556,7 @@ export function App() {
               <p>
                 {!all.length
                   ? 'Pesquisa por função nas fontes públicas ou adiciona vagas a partir dos teus alertas.'
-                  : 'Experimenta outro filtro ou outra lista.'}
+                  : 'Experimenta outro filtro de avaliação (por exemplo «Todas as vagas», «Progressão» ou «Excluídas»), outro filtro de experiência ou outra lista.'}
               </p>
             </div>
           ) : (
@@ -444,7 +566,9 @@ export function App() {
               </p>
               {rows.slice(0, count).map((o) => {
                 const d = o.details,
-                  m = o.match;
+                  m = o.match,
+                  exp = experienceSummary(d),
+                  analysis = o.analysis;
                 return (
                   <section className="card" key={link(o)}>
                     <div className="top">
@@ -469,6 +593,15 @@ export function App() {
                         .filter(Boolean)
                         .join(' · ') || 'Condições por confirmar'}
                     </p>
+                    {exp.length > 0 ? (
+                      <p className="experience">
+                        <b>Experiência:</b> {exp.join(' · ')}
+                      </p>
+                    ) : (
+                      <p className="experience">
+                        <b>Experiência exigida:</b> por confirmar
+                      </p>
+                    )}
                     {m.score !== null && (
                       <p>
                         <b>{m.score}/100</b> de adequação observada · {m.coverage}% de critérios conhecidos
@@ -477,14 +610,22 @@ export function App() {
                     {m.technicalRelevance !== null && (
                       <p>
                         Relevância técnica {m.technicalRelevance}/100 · {m.technicalCoverage}% dos sinais técnicos disponíveis ·{' '}
-                        {m.eligibility === 'stretch' ? 'progressão' : m.eligibility === 'eligible' ? 'elegibilidade sem exclusão' : m.eligibility}
+                        {eligibilityLabels[m.eligibility]}
                       </p>
                     )}
-                    {o.analysis && (
+                    {analysis ? (
                       <p>
-                        Análise: {o.analysis.status}
-                        {o.analysis.lastSuccessAt ? ` · atualizada ${date(o.analysis.lastSuccessAt)}` : ''}
-                        {o.analysis.failureReason ? ` · ${o.analysis.failureReason}` : ''}
+                        <b>Descrição:</b> {analysisStatusLabels[analysis.status]}
+                        {analysis.coverage !== null ? ` · ${analysis.coverage}% de cobertura` : ''}
+                        {analysis.lastSuccessAt ? ` · atualizada a ${date(analysis.lastSuccessAt)}` : ''}
+                        {analysis.failureReason
+                          ? ` · ${failureLabels[analysis.failureReason] ?? 'erro na análise'}`
+                          : ''}
+                        {analysis.manualInformationSupplied ? ' · inclui dados confirmados manualmente' : ''}
+                      </p>
+                    ) : (
+                      <p>
+                        <b>Descrição:</b> Não analisada
                       </p>
                     )}
                     {m.exclusions.length > 0 && <p className="bad">{m.exclusions.join(' · ')}</p>}
@@ -523,6 +664,15 @@ export function App() {
                       <a href={link(o)} target="_blank" rel="noreferrer">
                         Abrir candidatura <Arrow />
                       </a>
+                      {canAnalyse(o.source) && (
+                        <button
+                          className="plain"
+                          disabled={busy}
+                          onClick={() => act('/analyse-item', 'POST', { ref: ref(o) })}
+                        >
+                          {analysis?.status === 'analysed' ? 'Reanalisar descrição' : 'Analisar descrição'}
+                        </button>
+                      )}
                       <button
                         className="plain"
                         onClick={async (e) => {

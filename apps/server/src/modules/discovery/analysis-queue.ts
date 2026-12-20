@@ -81,6 +81,41 @@ export function backfillAnalysisQueue(db: Database, now: number): number {
   return count;
 }
 
+/** Lets the dashboard requeue one supported vacancy without touching other analyses or manual edits. */
+export function requestAnalysis(db: Database, ref: Reference, now: number): void {
+  const key = `${ref.source}:${ref.id}`;
+  writeTransaction(db, () => {
+    const existing = db.orm
+      .select({ key: opportunityAnalyses.opportunityKey })
+      .from(opportunityAnalyses)
+      .where(eq(opportunityAnalyses.opportunityKey, key))
+      .get();
+    if (!existing) {
+      db.orm.insert(opportunityAnalyses).values({
+        opportunityKey: key,
+        source: ref.source,
+        status: 'pending',
+        createdAt: now,
+        updatedAt: now,
+        extractorVersion: 0,
+        failureReason: null,
+        attemptCount: 0,
+        nextRetryAt: null,
+        leaseUntil: 0,
+      }).onConflictDoNothing().run();
+      return;
+    }
+    db.orm.update(opportunityAnalyses).set({
+      status: 'pending',
+      updatedAt: now,
+      nextRetryAt: null,
+      failureReason: null,
+      attemptCount: 0,
+      leaseUntil: 0,
+    }).where(eq(opportunityAnalyses.opportunityKey, key)).run();
+  });
+}
+
 export function analysisSummary(db: Database) {
   const result = {
     pending: 0,
@@ -150,7 +185,7 @@ type ClaimedAnalysis = {
   leaseUntil: number;
 };
 
-function claimNext(db: Database, now: number): ClaimedAnalysis | null {
+function claimNext(db: Database, now: number, onlyKey?: string): ClaimedAnalysis | null {
   return writeTransaction(db, () => {
     const lease = db.orm.select().from(analysisQueueSettings).where(eq(analysisQueueSettings.id, 1)).get();
     if (lease && lease.leaseUntil > now) return null;
@@ -177,11 +212,12 @@ function claimNext(db: Database, now: number): ClaimedAnalysis | null {
         or(isNull(opportunityAnalyses.nextRetryAt), lte(opportunityAnalyses.nextRetryAt, now)),
       ),
     );
+    const target = onlyKey ? and(eq(opportunityAnalyses.opportunityKey, onlyKey), due) : due;
     for (const source of orderedSources) {
       const row = db.orm
         .select()
         .from(opportunityAnalyses)
-        .where(and(eq(opportunityAnalyses.source, source), due))
+        .where(and(eq(opportunityAnalyses.source, source), target))
         .orderBy(asc(opportunityAnalyses.createdAt), asc(opportunityAnalyses.opportunityKey))
         .get();
       if (!row) continue;
@@ -234,6 +270,7 @@ export async function processAnalysisBatch(
   signal: AbortSignal,
   batchSize = DEFAULT_BATCH_SIZE,
   analyse = analyseForQueue,
+  onlyKey?: string,
 ): Promise<{ processed: number; analysed: number; partial: number; failed: number; remaining: number }> {
   let processed = 0;
   let analysed = 0;
@@ -243,7 +280,7 @@ export async function processAnalysisBatch(
 
   for (let index = 0; index < limit && !signal.aborted; index++) {
     const started = now();
-    const claim = claimNext(db, started);
+    const claim = claimNext(db, started, onlyKey);
     if (!claim) break;
     const ref = sourceReference(claim.key);
     let result: Awaited<ReturnType<typeof analyseForQueue>> | undefined;

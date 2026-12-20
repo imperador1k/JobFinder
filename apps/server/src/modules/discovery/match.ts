@@ -1,4 +1,4 @@
-import type { CandidateMatchingEvidence, Details, Match, Preferences } from '@jobfinder/shared';
+import { requiredExperience, type CandidateMatchingEvidence, type Details, type Match, type Preferences } from '@jobfinder/shared';
 
 const minutes = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3));
 const HARD_SENIORITIES = ['SENIOR', 'STAFF', 'LEAD', 'PRINCIPAL', 'MANAGER', 'DIRECTOR'];
@@ -69,23 +69,20 @@ export function evaluate(d: Details, p: Preferences, evidence?: CandidateMatchin
     d.seniority === 'UNKNOWN' ? null : senior ? 0 : MID_SENIORITIES.includes(d.seniority) ? 0.5 : 1;
   assess(10, seniorityFraction, 'Senioridade', 'Confirmar senioridade');
 
-  const requirements = d.experienceRequirements.length
-    ? d.experienceRequirements.filter(({ requirement }) => requirement === 'REQUIRED')
-    : d.yearsRequired === null
-      ? []
-      : [{ min: d.yearsRequired, requirement: 'REQUIRED' as const }];
-  const stretchExperience = requirements.some(({ min }) => min > p.years && min < 4);
-  const excludedExperience = requirements.some(({ min }) => min >= 4);
+  const mandatory = requiredExperience(d);
+  const mandatoryMin = mandatory.kind === 'known' ? mandatory.min : null;
+  const unconfirmedExperience =
+    mandatory.kind === 'unknown' || (mandatory.kind === 'known' && mandatory.unknown);
+  const stretchExperience = mandatoryMin !== null && mandatoryMin > p.years && mandatoryMin < 4;
+  const excludedExperience = mandatoryMin !== null && mandatoryMin >= 4;
   if (excludedExperience) exclusions.push('Exige quatro ou mais anos de experiência profissional');
-  if (requirements.some(({ min }) => min > p.years))
+  if (mandatoryMin !== null && mandatoryMin > p.years)
     questions.push('Experiência obrigatória superior à profissional declarada');
-  const preferredYears = d.experienceRequirements.filter(({ requirement }) => requirement === 'PREFERRED');
-  if (preferredYears.some(({ min }) => min > p.years))
-    questions.push('Experiência preferida superior à profissional declarada');
-  const experienceToAssess = requirements[0] ?? preferredYears[0];
+  if (mandatory.kind === 'known' && mandatory.unknown) questions.push('Confirmar experiência mínima');
+  // Preferred and optional years are information only: they never block or subtract points.
   assess(
     5,
-    experienceToAssess ? Number(experienceToAssess.min <= p.years) : d.yearsRequired === null ? null : Number(d.yearsRequired <= p.years),
+    mandatory.kind === 'known' ? Number(mandatory.min <= p.years) : mandatory.kind === 'none' ? 1 : null,
     'Experiência profissional',
     'Confirmar experiência mínima',
   );
@@ -157,23 +154,27 @@ export function evaluate(d: Details, p: Preferences, evidence?: CandidateMatchin
     questions.unshift('Sem pontuação até conhecer a função e pelo menos 60% dos critérios');
   const eligibility = exclusions.length
     ? 'excluded'
-    : stretchExperience
-      ? 'stretch'
-      : d.role === null || d.seniority === 'UNKNOWN'
-        ? 'unknown'
-        : 'eligible';
+    : unconfirmedExperience
+      ? 'unknown'
+      : stretchExperience
+        ? 'stretch'
+        : d.role === null || d.seniority === 'UNKNOWN'
+          ? 'unknown'
+          : 'eligible';
   const status = exclusions.length
     ? 'excluded'
-    : stretchExperience
-      ? 'stretch'
-      : score === null
-        ? 'incomplete'
-        : questions.length
-          ? 'review_required'
-          : score >= 85
-            ? 'recommended'
-            : score >= 65
-              ? 'good_match'
-              : 'not_recommended';
+    : unconfirmedExperience && score !== null
+      ? 'review_required'
+      : stretchExperience
+        ? 'stretch'
+        : score === null
+          ? 'incomplete'
+          : questions.length
+            ? 'review_required'
+            : score >= 85
+              ? 'recommended'
+              : score >= 65
+                ? 'good_match'
+                : 'not_recommended';
   return { score, coverage, technicalRelevance, technicalCoverage, eligibility, status, reasons, questions, exclusions };
 }

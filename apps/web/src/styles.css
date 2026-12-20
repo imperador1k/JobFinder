@@ -385,8 +385,14 @@ input[type='checkbox'] {
   }
   .filters {
     display: grid;
-    grid-template-columns: 1fr 132px;
+    grid-template-columns: 1fr 1fr;
     gap: 6px;
+  }
+  .filters input {
+    grid-column: 1 / -1;
+  }
+  .filters select {
+    width: 100%;
   }
   button,
   input,
@@ -445,6 +451,31 @@ a svg {
 .roleFilter select {
   flex: 1;
   min-width: 0;
+}
+.filters {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+.filters input {
+  min-width: 180px;
+}
+.filters select {
+  flex: 0 1 240px;
+}
+.filterHelp {
+  margin: 2px 0 14px;
+}
+.filterHelp p {
+  margin: 4px 0;
+  font-size: 13px;
+  color: #405c55;
+}
+.filterHelp b {
+  color: #193936;
+}
+.card .experience {
+  color: #24554d;
+  font-weight: 500;
 }
 .hints {
   background: #edf5f1;
