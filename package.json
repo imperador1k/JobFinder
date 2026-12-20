@@ -20,6 +20,7 @@
     "db:migrate": "tsc -b && node apps/server/dist/migrate.main.js",
     "jobs:import": "tsc -b && node --env-file-if-exists=.env apps/server/dist/import.main.js",
     "itjobs:check": "tsc -b && node --env-file-if-exists=.env apps/server/dist/itjobs-check.main.js",
+    "jobs:diagnose": "tsc -b && node --env-file-if-exists=.env apps/server/dist/diagnose.main.js",
     "groq:setup": "tsc -b && node apps/server/dist/groq.main.js setup",
     "groq:check": "tsc -b && node apps/server/dist/groq.main.js check",
     "db:backup": "tsc -b && node apps/server/dist/backup.main.js",

@@ -254,11 +254,13 @@ export function App() {
   const all = box?.items ?? [];
   const ref = (o: Opportunity) => ({ source: o.source, id: o.id });
   const change = (o: Opportunity, state: State) => act('/item', 'PATCH', { ref: ref(o), state });
+  const juniorStages = ['INTERNSHIP', 'TRAINEE', 'ENTRY_LEVEL', 'GRADUATE', 'ASSOCIATE', 'ENGINEER_I', 'LEVEL_1', 'JUNIOR'];
+  const juniorBoost = (seniority: Opportunity['details']['seniority']) => (juniorStages.includes(seniority) ? 5 : 0);
   const rank = (o: Opportunity) => {
     const d = o.details;
     if (o.match.status === 'excluded') return -100;
-    if (o.match.status === 'recommended') return 200 + (o.match.score ?? 0);
-    if (o.match.status === 'good_match') return 150 + (o.match.score ?? 0);
+    if (o.match.status === 'recommended') return 200 + (o.match.score ?? 0) + juniorBoost(d.seniority);
+    if (o.match.status === 'good_match') return 150 + (o.match.score ?? 0) + juniorBoost(d.seniority);
     if (o.match.status === 'stretch') return 125;
     if (o.match.status === 'review_required') return 100;
     if (o.match.status === 'incomplete') return 50;

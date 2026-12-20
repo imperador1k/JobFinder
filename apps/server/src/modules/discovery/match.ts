@@ -1,21 +1,59 @@
 import { requiredExperience, type CandidateMatchingEvidence, type Details, type Match, type Preferences } from '@jobfinder/shared';
 
 const minutes = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3));
+
+/**
+ * Changes whenever the interpretation of a vacancy changes. Matching is derived from the stored
+ * details on every read, so a new version is applied automatically without a database migration.
+ */
+export const MATCH_VERSION = 2;
+
+/** Career stages compatible with a final-year student looking for a first IT role. */
+const JUNIOR_SENIORITIES = [
+  'INTERNSHIP',
+  'TRAINEE',
+  'ENTRY_LEVEL',
+  'GRADUATE',
+  'ASSOCIATE',
+  'ENGINEER_I',
+  'LEVEL_1',
+  'JUNIOR',
+];
+/** Confirmed leadership or expert roles are hard incompatibilities. */
 const HARD_SENIORITIES = ['SENIOR', 'STAFF', 'LEAD', 'PRINCIPAL', 'MANAGER', 'DIRECTOR'];
+/** Intermediate roles are not incompatible, but never a best match for a beginner. */
 const MID_SENIORITIES = ['MID', 'ENGINEER_II', 'ENGINEER_III', 'LEVEL_2', 'LEVEL_3'];
 
-/** Points are normalised only over observed criteria. Unknowns always block recommendation. */
+export function isJuniorSeniority(seniority: Details['seniority']): boolean {
+  return JUNIOR_SENIORITIES.includes(seniority);
+}
+
+/**
+ * Points are normalised only over observed criteria. Unknowns never earn points.
+ *
+ * A missing value has one of two consequences:
+ * - blocking: eligibility itself is unknown (role, career stage, mandatory experience, remote
+ *   hiring in Portugal). The vacancy cannot become a confirmed recommendation.
+ * - informational: salary, schedule, contract or final-year preference are not stated. They are
+ *   shown as questions and lower coverage, but never remove an otherwise suitable junior role
+ *   from the main dashboard.
+ */
 export function evaluate(d: Details, p: Preferences, evidence?: CandidateMatchingEvidence): Match {
   const reasons: string[] = [],
     questions: string[] = [],
     exclusions: string[] = [];
   let coverage = 0,
-    points = 0;
-  function assess(weight: number, fraction: number | null, why: string, missing: string) {
-    if (fraction === null) return void questions.push(missing);
+    points = 0,
+    blocking = false;
+  function assess(weight: number, fraction: number | null, why: string, missing: string, isBlocking = false) {
+    if (fraction === null) {
+      questions.push(missing);
+      if (isBlocking) blocking = true;
+      return;
+    }
     coverage += weight;
     points += weight * fraction;
-    reasons.push(why + ' · ' + Math.round(weight * fraction) + '/' + weight);
+    reasons.push(why + ' — ' + Math.round(weight * fraction) + '/' + weight);
   }
 
   const direct = evidence?.skills ?? [];
@@ -37,18 +75,17 @@ export function evaluate(d: Details, p: Preferences, evidence?: CandidateMatchin
   const technicalPoints =
     (roleFraction === null ? 0 : 40 * roleFraction) +
     (skillFractions.length
-      ? 60 * skillFractions.reduce<number>((sum, fraction) => sum + fraction, 0) / skillFractions.length
+      ? (60 * skillFractions.reduce<number>((sum, fraction) => sum + fraction, 0)) / skillFractions.length
       : 0);
   const technicalCoverage = Math.round((technicalObserved * 100) / 100);
-  const technicalRelevance = technicalObserved
-    ? Math.round((technicalPoints * 100) / technicalObserved)
-    : null;
+  const technicalRelevance = technicalObserved ? Math.round((technicalPoints * 100) / technicalObserved) : null;
 
   assess(
     15,
     roleFraction,
     d.role && p.roles.includes(d.role) ? 'Função pretendida' : 'Outra função',
     'Confirmar função',
+    true,
   );
   assess(
     15,
@@ -64,10 +101,10 @@ export function evaluate(d: Details, p: Preferences, evidence?: CandidateMatchin
     'Identificar competências',
   );
   const senior = HARD_SENIORITIES.includes(d.seniority);
+  const mid = MID_SENIORITIES.includes(d.seniority);
   if (senior) exclusions.push('Função sénior ou de liderança');
-  const seniorityFraction =
-    d.seniority === 'UNKNOWN' ? null : senior ? 0 : MID_SENIORITIES.includes(d.seniority) ? 0.5 : 1;
-  assess(10, seniorityFraction, 'Senioridade', 'Confirmar senioridade');
+  const seniorityFraction = d.seniority === 'UNKNOWN' ? null : senior ? 0 : mid ? 0.5 : 1;
+  assess(10, seniorityFraction, 'Senioridade', 'Confirmar senioridade', true);
 
   const mandatory = requiredExperience(d);
   const mandatoryMin = mandatory.kind === 'known' ? mandatory.min : null;
@@ -79,14 +116,17 @@ export function evaluate(d: Details, p: Preferences, evidence?: CandidateMatchin
   if (mandatoryMin !== null && mandatoryMin > p.years)
     questions.push('Experiência obrigatória superior à profissional declarada');
   if (mandatory.kind === 'known' && mandatory.unknown) questions.push('Confirmar experiência mínima');
+  if (unconfirmedExperience) blocking = true;
   // Preferred and optional years are information only: they never block or subtract points.
   assess(
     5,
     mandatory.kind === 'known' ? Number(mandatory.min <= p.years) : mandatory.kind === 'none' ? 1 : null,
     'Experiência profissional',
     'Confirmar experiência mínima',
+    mandatory.kind === 'unknown',
   );
-  if (d.finalYear === 'no') questions.push('Não admite finalistas. Verificar data de entrada');
+
+  if (d.finalYear === 'no') exclusions.push('Não admite finalistas. Verificar data de entrada');
   assess(
     5,
     d.finalYear === 'unknown' ? null : Number(d.finalYear === 'yes'),
@@ -137,7 +177,9 @@ export function evaluate(d: Details, p: Preferences, evidence?: CandidateMatchin
           : 0.6,
     'Regime e localização',
     'Confirmar regime e localização',
+    d.model === 'remote' && d.portugal === 'unknown',
   );
+
   if (d.paid === 'no') exclusions.push('Trabalho não remunerado');
   if (d.minimumConfirmed === 'no') exclusions.push('Abaixo do mínimo aplicável confirmado');
   if (d.contract === 'services') questions.push('Prestação de serviços. Verificar condições');
@@ -156,22 +198,24 @@ export function evaluate(d: Details, p: Preferences, evidence?: CandidateMatchin
     ? 'excluded'
     : unconfirmedExperience
       ? 'unknown'
-      : stretchExperience
+      : stretchExperience || mid
         ? 'stretch'
-        : d.role === null || d.seniority === 'UNKNOWN'
+        : blocking
           ? 'unknown'
           : 'eligible';
   const status = exclusions.length
     ? 'excluded'
-    : unconfirmedExperience && score !== null
-      ? 'review_required'
-      : stretchExperience
+    : unconfirmedExperience
+      ? score === null
+        ? 'incomplete'
+        : 'review_required'
+      : stretchExperience || mid
         ? 'stretch'
         : score === null
           ? 'incomplete'
-          : questions.length
+          : blocking
             ? 'review_required'
-            : score >= 85
+            : score >= 85 && coverage >= 80
               ? 'recommended'
               : score >= 65
                 ? 'good_match'

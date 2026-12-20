@@ -29,7 +29,8 @@ test('unknowns never earn points and title data alone is incomplete', () => {
   ).toBeNull();
   expect(check({})).toMatchObject({ status: 'recommended', score: 100, coverage: 100 });
   expect(check({ paid: 'unknown', minimumConfirmed: 'unknown', hours: 'unknown' })).toMatchObject({
-    status: 'review_required',
+    status: 'good_match',
+    score: 100,
     coverage: 70,
   });
 });
@@ -96,8 +97,23 @@ test('approved project skills contribute technical evidence but not professional
   expect(result.technicalRelevance).toBe(88);
   expect(result.status).toBe('stretch');
 });
-test('an internship cannot be recommended without pay confirmation', () => {
-  expect(check({ contract: 'professional_internship', paid: 'unknown' }).status).toBe('review_required');
+test('missing pay and schedule are flagged but never remove a suitable junior role', () => {
+  const result = check({ contract: 'professional_internship', paid: 'unknown', hours: 'unknown' });
+  expect(result.status).not.toBe('excluded');
+  expect(['recommended', 'good_match']).toContain(result.status);
+  expect(result.questions).toContain('Verificar salário-base, carga horária e mínimo aplicável');
+  expect(result.exclusions).toEqual([]);
+});
+
+test('a confirmed refusal of finalists is a hard incompatibility', () => {
+  expect(check({ finalYear: 'no' })).toMatchObject({ status: 'excluded', score: null });
+  expect(check({ finalYear: 'no' }).exclusions).toContain('Não admite finalistas. Verificar data de entrada');
+});
+
+test('intermediate roles are stretch, never best matches, and unknown stages stay unconfirmed', () => {
+  expect(check({ seniority: 'MID' })).toMatchObject({ status: 'stretch', eligibility: 'stretch' });
+  expect(check({ seniority: 'ENGINEER_II' })).toMatchObject({ status: 'stretch', eligibility: 'stretch' });
+  expect(check({ seniority: 'UNKNOWN' })).toMatchObject({ status: 'review_required', eligibility: 'unknown' });
 });
 test('theory, travel, exams and practical classes have distinct consequences', () => {
   expect(check({ end: '18:00' }).questions.join()).toContain('teórica');

@@ -58,3 +58,15 @@ function isBusy(error: unknown): boolean {
 export function writeTransaction<T>(db: Database, work: () => T): T {
   return db.sqlite.transaction(work).immediate();
 }
+
+/** Opens an existing database without writing journal changes, pragmas or directories. */
+export function openDatabaseReadOnly(path: string): Database {
+  const sqlite = new BetterSqlite3(path, { readonly: true, fileMustExist: true, timeout: BUSY_TIMEOUT_MS });
+  try {
+    sqlite.pragma('query_only = ON');
+  } catch (error) {
+    sqlite.close();
+    throw error;
+  }
+  return { orm: drizzle(sqlite, { schema }), sqlite, close: () => sqlite.close() };
+}

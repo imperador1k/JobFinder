@@ -103,7 +103,7 @@ Use a persistent Linux host for the local SQLite file, private CV directory, bro
 
 ## Reading a match
 
-The backend weighs role and skills (30), seniority, final-year eligibility and professional experience (20), hours and travel (20), location and working model (15), and contract and pay (15). Coverage is the sum of weights assessed. A score uses only that coverage, requires a known role and at least 60 points of coverage, and is hidden on exclusions. A score is not a probability. Unanswered questions prevent recommendations. The starting thresholds are 85 for recommended and 65 for good. Excluded entries are accessible in the evaluation filter.
+The backend weighs role and skills (30), seniority, final-year eligibility and professional experience (20), hours and travel (20), location and working model (15), and contract and pay (15). Coverage is the sum of weights assessed. A score uses only that coverage, requires a known role and at least 60 points of coverage, and is hidden on exclusions. A score is not a probability. Thresholds are 85 (recommended) and 65 (good), and a confirmed recommendation also requires at least 80 % coverage. Missing facts have two distinct effects. **Blocking gaps** - unknown role, unknown career stage, unknown mandatory experience or unknown hiring country for remote work - keep the match in "Requisitos por confirmar". **Informational gaps** - salary, work hours, schedule, contract or final-year preference not stated - appear as questions and lower coverage, but never remove an otherwise suitable junior role from "Melhores correspondências". Confirmed senior, leadership, mid-level, unpaid, 4+ mandatory years, shift, on-call, outside-preferred-model/district and finalist-refusing vacancies never enter the best matches. Excluded entries remain reachable in the evaluation filter. Matching is derived from stored details on every request, so algorithm changes need no database migration.
 
 The approved CV profile contributes verified skill evidence: explicitly professional use receives full evidence, profile skills and direct tags receive strong evidence, and public project or experience evidence receives a lower project weight. An empty or disabled matching flag excludes that skill from matching; the legacy default remains aligned with CV inclusion. Project and homelab skills demonstrate practical evidence, never professional employment duration. Listings requiring at least four years of professional experience are excluded. Only required experience entries count as mandatory: preferred and optional entries never block a recommendation or become exclusions; unconfirmed entries are never treated as mandatory or exclusions but keep the match pending confirmation, and unanalysed years stay unconfirmed.
 
@@ -126,6 +126,7 @@ The database and its backups contain personal CVs, including any photos embedded
 | `npm run db:generate` | Creates a migration after changing `schema.ts` |
 | `npm run itjobs:check` | Checks the ITJobs key with the list of places, which has no job data. Saves nothing |
 | `npm run jobs:import` | Imports every ITJobs listing as fixed values. **Paused:** it refuses to run |
+| `npm run jobs:diagnose` | Read-only, aggregated report from the local database (uses `DATA_DIR`; never prints private data). Supports `-- --json` |
 
 ## Importing jobs
 
