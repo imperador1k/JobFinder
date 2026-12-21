@@ -23,7 +23,7 @@ export const smartBoards = [
 ] as const;
 export const greenhouse = ['Cloudflare', 'Feedzai', 'Datadog', 'PagerDuty', 'Talkdesk'] as const;
 export const ashby = ['EverAI', 'Zego', 'Ashby'] as const;
-export const boards = [...smartBoards, ...greenhouse, ...ashby, 'Jobicy'] as const;
+export const boards = [...smartBoards, ...greenhouse, ...ashby, 'Jobicy', 'Remotive'] as const;
 export const sources = ['LinkedIn', 'Net-Empregos', 'Indeed', ...boards] as const;
 export const states = ['new', 'saved', 'applied', 'ignored'] as const;
 export type State = (typeof states)[number];
@@ -46,6 +46,7 @@ export const preferencesSchema = z
     commute: z.int().min(0).max(240),
     daily: z.boolean(),
     dailyTime: time.optional(),
+    manualSearchSatisfiesDaily: z.boolean().default(false),
   })
   .refine((p) => p.classStart <= p.practicalStart);
 export type Preferences = z.infer<typeof preferencesSchema>;
@@ -72,6 +73,7 @@ export const defaults: Preferences = {
   commute: 0,
   daily: false,
   dailyTime: '07:00',
+  manualSearchSatisfiesDaily: false,
 };
 
 export const referenceSchema = z
@@ -95,10 +97,26 @@ export function validJobicyUrl(id: string, url: unknown): url is string {
     url.startsWith('https://jobicy.com/jobs/' + id + '-')
   );
 }
+export function validRemotiveUrl(id: string, url: unknown): url is string {
+  if (typeof url !== 'string' || url.length > 500) return false;
+  const parsed = URL.parse(url);
+  return (
+    parsed !== null &&
+    parsed.protocol === 'https:' &&
+    parsed.hostname === 'remotive.com' &&
+    !parsed.username &&
+    !parsed.password &&
+    !parsed.port &&
+    !parsed.search &&
+    !parsed.hash &&
+    new RegExp('^/remote-jobs/(?:[a-z0-9-]+/)?[a-z0-9-]+-' + id + '/?$').test(parsed.pathname)
+  );
+}
 export type VacancyLink = Reference & { jobicyUrl?: string; applicationUrl?: string };
 export function link(ref: VacancyLink) {
   const base = canonical(ref);
   const url = ref.applicationUrl;
+  if (ref.source === 'Remotive' && url && validRemotiveUrl(ref.id, url)) return url;
   if (!url || url === base) return base;
   if (url.length <= 500 && url.startsWith(base)) {
     const tail = url.slice(base.length);
@@ -112,6 +130,8 @@ function canonical({ source, id, jobicyUrl }: VacancyLink) {
     case 'Jobicy':
       if (!validJobicyUrl(id, jobicyUrl)) throw new Error('Invalid Jobicy reference');
       return jobicyUrl;
+    case 'Remotive':
+      return 'https://remotive.com/remote-jobs?search=' + encodeURIComponent(id);
     case 'Cloudflare':
       return 'https://boards.greenhouse.io/cloudflare/jobs/' + id + '?gh_jid=' + id;
     case 'Feedzai':

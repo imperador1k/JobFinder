@@ -1,4 +1,4 @@
-import { ashbyJobs, greenhouseJobs, jobicy, titleFacts } from './feeds.ts';
+import { ashbyJobs, greenhouseJobs, jobicy, remotive, titleFacts } from './feeds.ts';
 import { ashby, boards, greenhouse, smartBoards, referenceSchema, type Details, type Reference } from '@jobfinder/shared';
 import { z } from 'zod';
 
@@ -77,6 +77,8 @@ export async function fetchBoard(source: Board, signal: AbortSignal): Promise<Le
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(15000)]);
   if (source === 'Jobicy')
     return jobicy(await getJson('https://jobicy.com/api/jobs?count=100&geo=portugal', deadline));
+  if (source === 'Remotive')
+    return remotive(await getJson('https://remotive.com/api/remote-jobs?limit=100', deadline));
   if (ashby.some((board) => board === source))
     return ashbyJobs(
       source as (typeof ashby)[number],

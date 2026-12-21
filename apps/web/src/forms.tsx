@@ -237,14 +237,24 @@ export function Profile({ initial, save }: { initial: Preferences; save: (v: Pre
         Pesquisar diariamente em Lisboa com o worker ativo
       </label>
       {p.daily && (
-        <label>
-          Hora da pesquisa
-          <input
-            type="time"
-            value={p.dailyTime ?? '07:00'}
-            onChange={(e) => set({ ...p, dailyTime: e.target.value })}
-          />
-        </label>
+        <>
+          <label>
+            Hora da pesquisa
+            <input
+              type="time"
+              value={p.dailyTime ?? '07:00'}
+              onChange={(e) => set({ ...p, dailyTime: e.target.value })}
+            />
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={p.manualSearchSatisfiesDaily}
+              onChange={(e) => set({ ...p, manualSearchSatisfiesDaily: e.target.checked })}
+            />
+            Uma pesquisa manual depois desta hora conta como a pesquisa diária
+          </label>
+        </>
       )}
       {preferencesSchema.safeParse(p).success ? (
         <button>Guardar preferências</button>

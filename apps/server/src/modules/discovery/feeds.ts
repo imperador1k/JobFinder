@@ -2,6 +2,7 @@ import {
   emptyDetails,
   referenceSchema,
   validJobicyUrl,
+  validRemotiveUrl,
   ashby,
   type greenhouse,
   type Details,
@@ -74,6 +75,50 @@ export function jobicy(input: unknown): Lead[] {
   }
   if (jobs.length && !valid) throw Error('Invalid remote feed');
   return leads;
+}
+
+const remotivePosting = z.object({
+  id: z.int().positive(),
+  url: z.string().max(500),
+  title: z.string().min(1).max(500),
+  candidate_required_location: z.string().max(500),
+  job_type: z.string().max(100).optional().nullable(),
+  publication_date: z.string().max(100).optional().nullable(),
+});
+
+export function remotive(input: unknown): Lead[] {
+  const { jobs } = z.object({ jobs: z.array(z.unknown()).max(1000) }).parse(input);
+  const result: Lead[] = [];
+  let valid = 0;
+  for (const entry of jobs) {
+    const parsed = remotivePosting.safeParse(entry);
+    if (!parsed.success) continue;
+    valid++;
+    const row = parsed.data;
+    if (!validRemotiveUrl(String(row.id), row.url)) continue;
+    const location = row.candidate_required_location.trim();
+    if (!/\b(portugal|worldwide|anywhere|europe|european union|eu)\b/i.test(location)) continue;
+    const details = titleFacts(row.title);
+    if (!details) continue;
+    details.model = 'remote';
+    details.portugal = 'yes';
+    details.workload =
+      row.job_type?.toLowerCase() === 'full_time'
+        ? 'full_time'
+        : row.job_type?.toLowerCase() === 'part_time'
+          ? 'part_time'
+          : 'unknown';
+    const published = row.publication_date ? Date.parse(row.publication_date) : NaN;
+    result.push({
+      source: 'Remotive',
+      id: String(row.id),
+      applicationUrl: row.url,
+      details,
+      published: Number.isFinite(published) ? published : null,
+    });
+  }
+  if (jobs.length && !valid) throw new Error('Invalid Remotive feed');
+  return result;
 }
 
 const posting = z.object({

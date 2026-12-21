@@ -1,7 +1,7 @@
 import { Resume } from './Resume.tsx';
 import { Cv } from './Cv.tsx';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { filterOpportunities, portals, publishedToday, type EvaluationFilter, type ExperienceFilter } from './search.ts';
+import { filterOpportunities, isPromisingForMe, portals, publishedToday, type EvaluationFilter, type ExperienceFilter } from './search.ts';
 import { canAnalyse, defaults, ROLES, link, states, type Inbox, type Opportunity, type State } from '@jobfinder/shared';
 import { describeHealth, fetchHealth, type HealthView } from './health.ts';
 import { Profile, ImportLinks, Edit, experienceSummary, label } from './forms.tsx';
@@ -26,12 +26,14 @@ const evaluationOptions: ReadonlyArray<{
   label: string;
   group: 'main' | 'explore';
 }> = [
+  { value: 'for_me', label: 'Para mim', group: 'main' },
   { value: 'best', label: 'Melhores correspondências', group: 'main' },
   { value: 'all', label: 'Todas as vagas (inclui encerradas)', group: 'main' },
   { value: 'today', label: 'Publicadas hoje', group: 'main' },
   { value: 'closed', label: 'Encerradas', group: 'main' },
   { value: 'pdf', label: 'Com CV guardado', group: 'main' },
   { value: 'growth', label: 'Progressão (exigem mais anos)', group: 'explore' },
+  { value: 'promising', label: 'Promissoras · requisitos por confirmar', group: 'explore' },
   { value: 'needs_confirmation', label: 'Requisitos por confirmar', group: 'explore' },
   { value: 'incomplete', label: 'Informação incompleta', group: 'explore' },
   { value: 'excluded', label: 'Excluídas / incompatíveis', group: 'explore' },
@@ -44,7 +46,9 @@ const evaluationLabels = Object.fromEntries(
   evaluationOptions.map(({ value, label: text }) => [value, text]),
 ) as Record<EvaluationFilter, string>;
 const evaluationHelp: Record<EvaluationFilter, string> = {
+  for_me: 'Reúne as melhores correspondências confirmadas e vagas tecnicamente alinhadas que merecem confirmação. As promissoras continuam identificadas como informação por confirmar.',
   best: 'Apenas vagas recomendadas ou boas para o teu perfil e anos de experiência; progressão, requisitos por confirmar, incompletas e excluídas ficam nos outros filtros.',
+  promising: 'Vagas numa das tuas áreas com evidência técnica relevante, mas com elegibilidade ainda por confirmar. Não são recomendações confirmadas.',
   all: 'Todas as vagas da lista, incluindo encerradas, incompletas e excluídas.',
   today: 'Vagas publicadas ou adicionadas hoje (hora de Lisboa), excluindo encerradas.',
   closed: 'Vagas marcadas como encerradas.',
@@ -177,7 +181,7 @@ async function request(path = '', method = 'GET', body?: unknown) {
 export function App() {
   const [box, setBox] = useState<Inbox>();
   const [tab, select] = useState<State>('new');
-  const [filter, choose] = useState<EvaluationFilter>('best');
+  const [filter, choose] = useState<EvaluationFilter>('for_me');
   const [experience, setExperience] = useState<ExperienceFilter>('any');
   const [role, setRole] = useState('preferred');
   const [query, search] = useState('');
@@ -261,6 +265,7 @@ export function App() {
     if (o.match.status === 'excluded') return -100;
     if (o.match.status === 'recommended') return 200 + (o.match.score ?? 0) + juniorBoost(d.seniority);
     if (o.match.status === 'good_match') return 150 + (o.match.score ?? 0) + juniorBoost(d.seniority);
+    if (isPromisingForMe(o, preferences)) return 110 + (o.match.technicalRelevance ?? 0) + juniorBoost(d.seniority);
     if (o.match.status === 'stretch') return 125;
     if (o.match.status === 'review_required') return 100;
     if (o.match.status === 'incomplete') return 50;
@@ -310,11 +315,11 @@ export function App() {
         <Landscape />
         <div>
           <small>PORTUGAL &nbsp; / &nbsp; EMPREGO EM TI</small>
-          <h1>Oportunidades</h1>
+          <h1>Para mim</h1>
           {box && (
             <p className="dailySummary">
               Hoje: {today.length} {today.length === 1 ? 'oportunidade' : 'oportunidades'} · {excellent} excelentes ·{' '}
-              {good} boas · {confirm} por confirmar
+              {good} boas · {confirm} por confirmar · {active.filter((o) => isPromisingForMe(o, preferences)).length} promissoras
             </p>
           )}
           <div className="buttons">
@@ -337,7 +342,7 @@ export function App() {
                 onClick={() => {
                   select(t);
                   setRole(t === 'new' ? 'preferred' : 'all');
-                  choose(t === 'new' ? 'best' : 'all');
+                  choose(t === 'new' ? 'for_me' : 'all');
                   setExperience('any');
                   limit(12);
                   search('');
@@ -350,7 +355,7 @@ export function App() {
           </nav>
           <section>
             <small>PESQUISA PÚBLICA</small>
-            <p>14 boards oficiais e vagas remotas de vários empregadores</p>
+            <p>14 boards oficiais, mais fontes remotas de vários empregadores</p>
             <a href="https://jobicy.com" target="_blank" rel="noreferrer">
               Remoto via Jobicy <Arrow />
             </a>

@@ -194,6 +194,7 @@ const lisbon = new Intl.DateTimeFormat('sv-SE', {
   month: '2-digit',
   day: '2-digit',
   hour: '2-digit',
+  minute: '2-digit',
   hourCycle: 'h23',
 });
 export function due(now: number, last?: number, dailyTime = '07:00') {
@@ -211,16 +212,25 @@ export function due(now: number, last?: number, dailyTime = '07:00') {
         return `${lastValue('year')}-${lastValue('month')}-${lastValue('day')}`;
       })()
     : null;
-  return minuteNow >= scheduled && lastDate !== date;
+  const lastParts = last ? lisbon.formatToParts(last) : [];
+  const lastMinute =
+    Number(lastParts.find((part) => part.type === 'hour')?.value ?? -1) * 60 +
+    Number(lastParts.find((part) => part.type === 'minute')?.value ?? -1);
+  const lastSatisfiesSchedule = lastDate === date && lastMinute >= scheduled;
+  return minuteNow >= scheduled && !lastSatisfiesSchedule;
 }
 export function dailyDue(db: Database, now: number) {
   const cfg = config(db);
   const p = preferences(cfg?.preferences);
+  const manualSatisfiesDaily = p.manualSearchSatisfiesDaily;
+  const lastSuccessfulSearch = manualSatisfiesDaily
+    ? (cfg?.report ? JSON.parse(cfg.report).at : undefined)
+    : cfg?.dailyCompletedAt ?? undefined;
   return (
     !!cfg &&
     cfg.leaseUntil <= now &&
     p.daily &&
-    due(now, cfg.report ? JSON.parse(cfg.report).at : undefined, p.dailyTime ?? '07:00')
+    due(now, lastSuccessfulSearch, p.dailyTime ?? '07:00')
   );
 }
 
@@ -244,8 +254,14 @@ export async function discover(
   });
   if (!acquired) return null;
   try {
-    const last = config(db)?.jobicyChecked;
-    const active = boards.filter((b) => b !== 'Jobicy' || last == null || now - last >= 3600000);
+    const discoveryConfig = config(db);
+    const active = boards.filter((board) =>
+      board === 'Jobicy'
+        ? discoveryConfig?.jobicyChecked == null || now - discoveryConfig.jobicyChecked >= 3600000
+        : board === 'Remotive'
+          ? discoveryConfig?.remotiveChecked == null || now - discoveryConfig.remotiveChecked >= 25200000
+          : true,
+    );
     const results = await Promise.allSettled(active.map((b) => load(b, signal)));
     signal.throwIfAborted();
     const rows = results.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
@@ -276,7 +292,9 @@ export async function discover(
         .set({
           report: JSON.stringify(report),
           leaseUntil: 0,
+          ...(daily ? { dailyCompletedAt: now } : {}),
           ...(active.includes('Jobicy') && !failed.includes('Jobicy') ? { jobicyChecked: now } : {}),
+          ...(active.includes('Remotive') && !failed.includes('Remotive') ? { remotiveChecked: now } : {}),
         })
         .where(eq(settings.id, 1))
         .run();

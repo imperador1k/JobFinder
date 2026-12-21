@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { defaults, emptyDetails, type Opportunity } from '@jobfinder/shared';
 import {
   filterOpportunities,
+  isPromisingForMe,
   matchesEvaluation,
   matchesExperience,
   matchesQuery,
@@ -77,6 +78,73 @@ test('best matches include only recommended or good matches and exclude closed j
   expect(matchesEvaluation('growth', make('stretch'), 0)).toBe(true);
   expect(matchesEvaluation('growth', make('review_required'), 0)).toBe(false);
   expect(matchesEvaluation('closed', make('stretch', {}, { closedAt: 10 }), 0)).toBe(true);
+});
+
+test('For me includes confirmed matches and relevant unknowns without calling them recommendations', () => {
+  const confirmed = make('good_match');
+  const promising = make('review_required', {}, {
+    match: {
+      ...item.match,
+      status: 'review_required',
+      eligibility: 'unknown',
+      technicalRelevance: 80,
+    },
+  });
+  const irrelevant = make('review_required', { role: 'FRONTEND_DEVELOPMENT' }, {
+    match: { ...promising.match, technicalRelevance: 80 },
+  });
+  const noEvidence = make('review_required', {}, {
+    match: { ...promising.match, technicalRelevance: 40 },
+  });
+  expect(isPromisingForMe(promising, defaults)).toBe(true);
+  expect(isPromisingForMe(irrelevant, defaults)).toBe(false);
+  expect(isPromisingForMe(noEvidence, defaults)).toBe(false);
+  const filtered = filterOpportunities(
+    [confirmed, promising, irrelevant, noEvidence],
+    { state: 'new', evaluation: 'for_me', experience: 'any', role: 'preferred', query: '' },
+    defaults,
+    labels,
+    0,
+  );
+  expect(filtered).toEqual([confirmed, promising]);
+});
+
+test('414 synthetic listings surface junior matches and promising unknowns without senior noise', () => {
+  const seniors = Array.from({ length: 200 }, (_, index) =>
+    make('excluded', { seniority: 'SENIOR' }, { id: `senior-${index}` }),
+  );
+  const junior = Array.from({ length: 5 }, (_, index) =>
+    make('good_match', {}, { id: `junior-${index}`, source: ['Cloudflare', 'Feedzai', 'Jobicy', 'Zego', 'Talkdesk'][index] as Opportunity['source'] }),
+  );
+  const promising = Array.from({ length: 5 }, (_, index) =>
+    make('review_required', {}, {
+      id: `promising-${index}`,
+      match: { ...item.match, status: 'review_required', eligibility: 'unknown', technicalRelevance: 80 },
+    }),
+  );
+  const incomplete = Array.from({ length: 204 }, (_, index) =>
+    make('incomplete', { role: null, skills: [], seniority: 'UNKNOWN' }, { id: `incomplete-${index}` }),
+  );
+  const benchmark = [...seniors, ...junior, ...promising, ...incomplete];
+  expect(benchmark).toHaveLength(414);
+  const results = filterOpportunities(
+    benchmark,
+    { state: 'new', evaluation: 'for_me', experience: 'any', role: 'preferred', query: '' },
+    defaults,
+    labels,
+    0,
+  );
+  expect(results).toHaveLength(10);
+  expect(results.map(({ id }) => id)).toEqual([...junior, ...promising].map(({ id }) => id));
+  expect(
+    filterOpportunities(
+      benchmark,
+      { state: 'new', evaluation: 'best', experience: 'any', role: 'preferred', query: '' },
+      defaults,
+      labels,
+      0,
+    ),
+  ).toHaveLength(5);
 });
 
 test('a five-year mandatory requirement is excluded from best matches for a zero-year profile but reachable', () => {

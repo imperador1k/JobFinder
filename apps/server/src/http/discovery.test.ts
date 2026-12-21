@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { smartBoards, boards, defaults, emptyDetails } from '@jobfinder/shared';
+import { smartBoards, boards, defaults, emptyDetails, preferencesSchema } from '@jobfinder/shared';
 import { readBoard } from '../modules/discovery/boards.ts';
 import { dailyDue, discover, due, inbox, setPreferences } from '../modules/discovery/store.ts';
 import { processAnalysisBatch } from '../modules/discovery/analysis-queue.ts';
@@ -185,12 +185,30 @@ test('daily search is opt-in, respects Lisbon DST and catches up once', async ()
   expect(due(Date.parse('2026-12-07T06:59:59Z'))).toBe(false);
   expect(due(Date.parse('2026-12-07T07:00:00Z'), undefined, '08:00')).toBe(false);
   expect(due(Date.parse('2026-12-07T07:00:00Z'), undefined, '07:00')).toBe(true);
+  expect(due(Date.parse('2026-12-07T07:00:00Z'), Date.parse('2026-12-07T06:00:00Z'), '07:00')).toBe(true);
+  expect(due(Date.parse('2026-12-07T07:00:00Z'), Date.parse('2026-12-07T07:00:00Z'), '07:00')).toBe(false);
   expect(dailyDue(t.db, at)).toBe(false);
   setPreferences(t.db, { ...defaults, daily: true });
   expect(dailyDue(t.db, at)).toBe(true);
   await discover(t.db, at, new AbortController().signal, async () => [], true);
   expect(dailyDue(t.db, at + 60000)).toBe(false);
   expect(dailyDue(t.db, at + 86400000)).toBe(true);
+});
+test('a manual search before the scheduled hour does not suppress the daily search by default', async () => {
+  const before = Date.parse('2026-12-10T06:00:00Z');
+  setPreferences(t.db, { ...defaults, daily: true, dailyTime: '07:00' });
+  await discover(t.db, before, new AbortController().signal);
+  expect(dailyDue(t.db, Date.parse('2026-12-10T07:00:00Z'))).toBe(true);
+  setPreferences(t.db, { ...defaults, daily: true, dailyTime: '07:00', manualSearchSatisfiesDaily: true });
+  expect(dailyDue(t.db, Date.parse('2026-12-10T07:00:00Z'))).toBe(true);
+  await discover(t.db, Date.parse('2026-12-10T08:00:00Z'), new AbortController().signal);
+  expect(dailyDue(t.db, Date.parse('2026-12-10T08:01:00Z'))).toBe(false);
+  setPreferences(t.db, { ...defaults, daily: true, dailyTime: '07:00', manualSearchSatisfiesDaily: false });
+  expect(dailyDue(t.db, Date.parse('2026-12-10T08:01:00Z'))).toBe(true);
+}, 15000);
+test('preferences saved before the manual-search option remain valid and default to not satisfying the daily run', () => {
+  const { manualSearchSatisfiesDaily: _legacy, ...savedBeforeOption } = defaults;
+  expect(preferencesSchema.parse(savedBeforeOption).manualSearchSatisfiesDaily).toBe(false);
 });
 test('aborting frees the lease and commits no partial data', async () => {
   const stop = new AbortController();
@@ -242,6 +260,7 @@ test('Jobicy carries the approved link across edits and skips repeated fetches f
       calls++;
       return [{ ...job, jobicyUrl, details: emptyDetails, published: null }];
     });
+
   await run(at);
   await t.app.inject({ method: 'PATCH', url: url + '/item', headers, payload: { ref: job, state: 'saved' } });
   await run(at + 1000);
@@ -249,6 +268,19 @@ test('Jobicy carries the approved link across edits and skips repeated fetches f
   await run(at + 3600000);
   expect(calls).toBe(2);
   expect(inbox(t.db).items).toMatchObject([{ jobicyUrl, state: 'saved' }]);
+});
+
+test('Remotive polling is rate-limited to at most one check per seven hours', async () => {
+  let checks = 0;
+  const load = async (source: (typeof boards)[number]) => {
+    if (source === 'Remotive') checks++;
+    return [];
+  };
+  await discover(t.db, at, new AbortController().signal, load);
+  await discover(t.db, at + 6 * 60 * 60 * 1000, new AbortController().signal, load);
+  expect(checks).toBe(1);
+  await discover(t.db, at + 7 * 60 * 60 * 1000, new AbortController().signal, load);
+  expect(checks).toBe(2);
 });
 
 test('retains the safe job page after duplicate imports and rejects forged application links', async () => {

@@ -148,6 +148,8 @@ export const discoverySettings = sqliteTable('discovery_settings', {
   report: text('report'),
   leaseUntil: integer('lease_until').notNull().default(0),
   jobicyChecked: integer('jobicy_checked'),
+  remotiveChecked: integer('remotive_checked'),
+  dailyCompletedAt: integer('daily_completed_at'),
 }, t => [check('single_profile', sql`${t.id} = 1`)]);
 
 export const opportunityAnalyses = sqliteTable(

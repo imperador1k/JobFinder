@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { link } from '@jobfinder/shared';
-import { ashbyJobs, greenhouseJobs, jobicy } from './feeds.ts';
+import { ashbyJobs, greenhouseJobs, jobicy, remotive } from './feeds.ts';
 
 const row = {
   id: 123,
@@ -95,4 +95,38 @@ test.each([
   url + '/../a',
 ])('rejects invalid URLs', (bad) => {
   expect(() => jobicy({ ...feed, jobs: [{ ...remote, url: bad }] })).toThrow();
+});
+
+test('Remotive imports only Portugal-compatible remote roles and retains attributed job links', () => {
+  const [lead] = remotive({
+    jobs: [
+      {
+        id: 901,
+        url: 'https://remotive.com/remote-jobs/software-dev/junior-linux-engineer-901',
+        title: 'Junior Linux Engineer',
+        candidate_required_location: 'Portugal or Worldwide',
+        job_type: 'full_time',
+        publication_date: '2026-10-05T22:42:06Z',
+      },
+      {
+        id: 902,
+        url: 'https://remotive.com/remote-jobs/software-dev/backend-engineer-902',
+        title: 'Backend Engineer',
+        candidate_required_location: 'United States only',
+      },
+    ],
+  });
+  expect(lead).toMatchObject({
+    source: 'Remotive',
+    id: '901',
+    applicationUrl: 'https://remotive.com/remote-jobs/software-dev/junior-linux-engineer-901',
+    details: {
+      role: 'LINUX_ADMINISTRATION',
+      seniority: 'JUNIOR',
+      model: 'remote',
+      portugal: 'yes',
+      workload: 'full_time',
+    },
+  });
+  expect(link(lead!)).toBe(lead!.applicationUrl);
 });

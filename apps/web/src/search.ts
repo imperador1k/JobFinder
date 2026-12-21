@@ -84,7 +84,9 @@ export function publishedToday(o: Opportunity, now: number): boolean {
 }
 
 export type EvaluationFilter =
+  | 'for_me'
   | 'best'
+  | 'promising'
   | 'all'
   | 'growth'
   | 'needs_confirmation'
@@ -162,6 +164,19 @@ export type OpportunityFilters = {
   query: string;
 };
 
+export function isPromisingForMe(o: Opportunity, preferences: Preferences): boolean {
+  return (
+    !o.closedAt &&
+    o.match.status === 'review_required' &&
+    o.match.eligibility === 'unknown' &&
+    o.match.exclusions.length === 0 &&
+    o.details.role !== null &&
+    preferences.roles.includes(o.details.role) &&
+    o.match.technicalRelevance !== null &&
+    o.match.technicalRelevance >= 60
+  );
+}
+
 export function filterOpportunities(
   items: readonly Opportunity[],
   filters: OpportunityFilters,
@@ -172,7 +187,11 @@ export function filterOpportunities(
   return items.filter(
     (o) =>
       o.state === filters.state &&
-      matchesEvaluation(filters.evaluation, o, now) &&
+      (filters.evaluation === 'for_me'
+        ? matchesEvaluation('best', o, now) || isPromisingForMe(o, preferences)
+        : filters.evaluation === 'promising'
+          ? !o.closedAt && isPromisingForMe(o, preferences)
+          : matchesEvaluation(filters.evaluation, o, now)) &&
       matchesExperience(filters.experience, o, preferences.years) &&
       matchesRole(filters.role, o, preferences) &&
       matchesQuery(filters.query, o, label),

@@ -72,3 +72,22 @@ test('uses the official Talkdesk Greenhouse and EverAI Ashby endpoints', async (
   );
   expect(everai?.id).toBe('1033b784-bec6-4c5c-95c8-93154e9963c0');
 });
+
+test('uses Remotive public job API without authentication', async () => {
+  const request = vi.fn(async (_input: string | URL | Request) =>
+    Response.json({
+      jobs: [{
+        id: 901,
+        url: 'https://remotive.com/remote-jobs/software-dev/junior-linux-engineer-901',
+        title: 'Junior Linux Engineer',
+        candidate_required_location: 'Portugal',
+        job_type: 'full_time',
+      }],
+    }),
+  );
+  vi.stubGlobal('fetch', request);
+  const jobs = await fetchBoard('Remotive', new AbortController().signal);
+  expect(request.mock.calls[0]?.[0]).toBe('https://remotive.com/api/remote-jobs?limit=100');
+  expect(jobs[0]?.source).toBe('Remotive');
+  expect(jobs[0]?.details.portugal).toBe('yes');
+});

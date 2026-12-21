@@ -32,3 +32,17 @@ test('normalises supported hiring pages and removes tracking strings', () => {
     'https://careers.feedzai.com/job_description?gh_jid=345',
   ]);
 });
+test('recognises Remotive postings for local import and rejects tracking or lookalike links', () => {
+  const refs = references(
+    'https://remotive.com/remote-jobs/software-dev/junior-linux-engineer-901 https://remotive.com/remote-jobs/software-dev/backend-engineer-902?tracking=x https://remotive.com.example.org/remote-jobs/software-dev/role-903',
+  );
+  expect(refs).toHaveLength(2);
+  expect(refs).toMatchObject([
+    { source: 'Remotive', id: '901', applicationUrl: 'https://remotive.com/remote-jobs/software-dev/junior-linux-engineer-901' },
+    { source: 'Remotive', id: '902', applicationUrl: 'https://remotive.com/remote-jobs/software-dev/backend-engineer-902' },
+  ]);
+  expect(link({
+    ...refs[0]!,
+    applicationUrl: 'https://remotive.com/remote-jobs/software-dev/junior-linux-engineer-901',
+  })).toBe('https://remotive.com/remote-jobs/software-dev/junior-linux-engineer-901');
+});

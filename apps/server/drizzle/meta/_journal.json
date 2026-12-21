@@ -57,6 +57,13 @@
       "when": 1797711517566,
       "tag": "0007_messy_bruce_banner",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797800000000,
+      "tag": "0008_remotive_discovery",
+      "breakpoints": true
     }
   ]
 }

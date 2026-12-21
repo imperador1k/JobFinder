@@ -1,4 +1,4 @@
-import { validJobicyUrl, smartBoards, link, referenceSchema, type Reference } from '@jobfinder/shared';
+import { validJobicyUrl, validRemotiveUrl, smartBoards, link, referenceSchema, type Reference } from '@jobfinder/shared';
 
 export function references(text: string): Reference[] {
   const found = new Map<string, Reference>();
@@ -24,6 +24,10 @@ export function references(text: string): Reference[] {
       jobicyUrl = 'https://jobicy.com' + u.pathname;
       if (!id || !validJobicyUrl(id, jobicyUrl)) continue;
       source = 'Jobicy';
+    } else if (host === 'remotive.com') {
+      id = u.pathname.match(/^\/remote-jobs\/(?:[a-z0-9-]+\/)?[a-z0-9-]+-(\d+)\/?$/i)?.[1];
+      if (!id || !validRemotiveUrl(id, 'https://remotive.com' + u.pathname)) continue;
+      source = 'Remotive';
     } else if (host === 'boards.greenhouse.io' || host === 'job-boards.greenhouse.io') {
       const match = u.pathname.match(/^\/(cloudflare|datadog|feedzai|pagerduty)\/jobs\/(\d+)\/?$/i);
       if (!match) continue;
