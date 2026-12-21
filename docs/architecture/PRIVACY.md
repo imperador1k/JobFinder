@@ -22,6 +22,7 @@ Never weaken these checks or expose the API/dev proxy beyond loopback/Tailscale.
 - ITJobs legacy tables store only fixed values and canonical URLs; the importer is paused.
 - Analysis extracts controlled hints and discards source text/responses.
 - Candidate profile v2 lives privately in `DATA_DIR/cv/profile.json`; optional photo in `DATA_DIR/cv/photo.jpg`; optional Groq key in `DATA_DIR/cv/.env.groq` (POSIX 0600).
+- Structured availability date ranges stay inside the private profile JSON; they are not rendered in CVs and are not sent to Groq. Matching ignores them.
 - Never commit `data/`, databases, CVs, photos, `.env`, real emails, credentials or private profile files.
 - Tests use synthetic/fictional data only.
 

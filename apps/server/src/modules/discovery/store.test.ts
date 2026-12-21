@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { defaults, emptyDetails, parseProfile, type Details } from '@jobfinder/shared';
+import { defaults, emptyDetails, parseProfile, type AvailabilityRange, type Details } from '@jobfinder/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { openDatabase, writeTransaction, type Database } from '../../database/client.ts';
@@ -39,10 +39,16 @@ function profile(options: {
   professional?: boolean;
   includeInMatching?: boolean;
   projectTags?: Details['skills'];
+  availabilityRanges?: AvailabilityRange[];
 } = {}) {
   return parseProfile({
     version: 2,
-    personal: { fullName: 'Example Person', email: 'example@example.org', location: 'Portugal' },
+    personal: {
+      fullName: 'Example Person',
+      email: 'example@example.org',
+      location: 'Portugal',
+      ...(options.availabilityRanges ? { availabilityRanges: options.availabilityRanges } : {}),
+    },
     headlines: [],
     summaries: [],
     skills: options.skillTags
@@ -125,6 +131,27 @@ test('preference changes immediately recalculate derived matches without a migra
     status: 'recommended',
     eligibility: 'eligible',
     exclusions: [],
+  });
+});
+
+test('availability date ranges never change matches or override hard exclusions', () => {
+  const ranges: AvailabilityRange[] = [
+    { id: 'availability-1', start: '2026-01-01', end: '2026-12-31', kind: 'unavailable', note: 'Exemplo' },
+  ];
+  const excludedLead = { ...lead, id: '102', details: { ...ideal, paid: 'no' as const } };
+  writeTransaction(db, () => insert(db, [lead, excludedLead], 1_000));
+  const withoutRanges = inbox(db, profile(), 2_000);
+  const withRanges = inbox(db, profile({ availabilityRanges: ranges }), 2_000);
+
+  expect(withRanges.items.map(({ id, match }) => ({ id, match }))).toEqual(
+    withoutRanges.items.map(({ id, match }) => ({ id, match })),
+  );
+  expect(withRanges.review).toEqual(withoutRanges.review);
+  expect(withRanges.items.find((item) => item.id === '101')?.match.status).toBe('recommended');
+  expect(withRanges.items.find((item) => item.id === '102')?.match).toMatchObject({
+    status: 'excluded',
+    eligibility: 'excluded',
+    score: null,
   });
 });
 

@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import {
   PROFILE_VERSION,
+  availabilityForDate,
   candidateProfileSchema,
   deriveCandidateMatchingEvidence,
   legacyToCandidate,
@@ -124,6 +125,47 @@ test('normalizes handles and full profile URLs safely', () => {
   expect(normalizeHandle('@example', 'github')).toBe('example');
   expect(normalizeHandle('https://example.org/profile', 'github')).toBeUndefined();
   expect(normalizeHandle('', 'linkedin')).toBeUndefined();
+});
+
+test('accepts editable availability date ranges additively and rejects overlaps or invalid dates', () => {
+  const availabilityRanges = [
+    { id: 'availability-1', start: '2027-07-01', end: '2027-07-31', kind: 'available' as const, note: 'Exemplo' },
+    { id: 'availability-2', start: '2027-08-01', end: '2027-08-15', kind: 'limited' as const },
+  ];
+  const parsed = parseProfile({
+    ...candidate,
+    personal: { ...candidate.personal, availabilityRanges },
+  });
+  expect(parsed.personal.availabilityRanges).toEqual(availabilityRanges);
+  expect(availabilityForDate(availabilityRanges, '2027-07-01')?.id).toBe('availability-1');
+  expect(availabilityForDate(availabilityRanges, '2027-07-31')?.id).toBe('availability-1');
+  expect(availabilityForDate(availabilityRanges, '2027-08-01')?.id).toBe('availability-2');
+  expect(availabilityForDate(availabilityRanges, '2027-08-16')).toBeUndefined();
+  expect(parseProfile(candidate)).toEqual(candidate);
+  expect(parseProfile(candidate).personal.availabilityRanges).toBeUndefined();
+  expect(deriveCandidateMatchingEvidence(parsed)).toEqual(deriveCandidateMatchingEvidence(parseProfile(candidate)));
+
+  const invalid = [
+    [{ id: 'availability-1', start: '2027-02-30', end: '2027-03-01', kind: 'available' }],
+    [{ id: 'availability-1', start: '2027-03-10', end: '2027-03-01', kind: 'available' }],
+    [
+      { id: 'availability-1', start: '2027-03-01', end: '2027-03-10', kind: 'available' },
+      { id: 'availability-2', start: '2027-03-10', end: '2027-03-20', kind: 'limited' },
+    ],
+    [
+      { id: 'availability-1', start: '2027-03-01', end: '2027-03-10', kind: 'available' },
+      { id: 'availability-1', start: '2027-03-11', end: '2027-03-20', kind: 'available' },
+    ],
+    [{ id: 'availability-1', start: '2027-03-01', end: '2027-03-10', kind: 'unknown' }],
+  ];
+  for (const ranges of invalid) {
+    expect(
+      candidateProfileSchema.safeParse({
+        ...candidate,
+        personal: { ...candidate.personal, availabilityRanges: ranges },
+      }).success,
+    ).toBe(false);
+  }
 });
 
 test('excludes skills disabled for matching from professional evidence', () => {

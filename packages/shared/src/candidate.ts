@@ -20,6 +20,19 @@ const dateText = z
   .string()
   .trim()
   .regex(/^\d{4}(?:-(?:0[1-9]|1[0-2]))?$/, 'Usa o formato AAAA ou AAAA-MM.');
+const isoDate = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Usa o formato AAAA-MM-DD.')
+  .refine((value) => {
+    const [year, month, day] = value.split('-').map(Number);
+    const date = new Date(Date.UTC(year!, month! - 1, day!));
+    return (
+      date.getUTCFullYear() === year &&
+      date.getUTCMonth() === month! - 1 &&
+      date.getUTCDate() === day
+    );
+  }, 'Data inválida.');
 const target = z
   .string()
   .trim()
@@ -84,6 +97,29 @@ export const PROJECT_CATEGORY_LABELS: Record<ProjectCategory, string> = {
   open_source: 'Personal project, open source',
 };
 
+export const AVAILABILITY_KINDS = ['available', 'limited', 'unavailable'] as const;
+export type AvailabilityKind = (typeof AVAILABILITY_KINDS)[number];
+
+export const AVAILABILITY_KIND_LABELS: Record<AvailabilityKind, string> = {
+  available: 'Disponível',
+  limited: 'Disponibilidade limitada',
+  unavailable: 'Indisponível',
+};
+
+export const availabilityRangeSchema = z
+  .strictObject({
+    id,
+    start: isoDate,
+    end: isoDate,
+    kind: z.enum(AVAILABILITY_KINDS),
+    note: optionalShort,
+  })
+  .refine((range) => range.start <= range.end, {
+    path: ['end'],
+    message: 'A data de fim tem de ser igual ou posterior ao início.',
+  });
+export type AvailabilityRange = z.infer<typeof availabilityRangeSchema>;
+
 export const personalSchema = z.strictObject({
   fullName: z.string().trim().min(1, 'Indica o nome completo.').max(120),
   displayName: optionalShort,
@@ -98,6 +134,7 @@ export const personalSchema = z.strictObject({
   github: handle.optional(),
   portfolio: httpsUrl.optional(),
   availability: optionalShort,
+  availabilityRanges: z.array(availabilityRangeSchema).max(24).optional(),
   graduationDate: dateText.optional(),
 });
 
@@ -213,6 +250,7 @@ export const candidateProfileSchema = z
     languages: z.array(languageSchema).max(12),
   })
   .superRefine((profile, context) => {
+    const ranges = profile.personal.availabilityRanges ?? [];
     const all = [
       ...profile.headlines,
       ...profile.summaries,
@@ -221,9 +259,21 @@ export const candidateProfileSchema = z
       ...profile.experience,
       ...profile.education,
       ...profile.languages,
+      ...ranges,
     ];
     if (!uniqueIds(all)) {
       context.addIssue({ code: 'custom', path: [], message: 'Identificadores duplicados no perfil.' });
+    }
+    const ordered = ranges.slice().sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
+    for (let index = 1; index < ordered.length; index++) {
+      if (ordered[index]!.start <= ordered[index - 1]!.end) {
+        context.addIssue({
+          code: 'custom',
+          path: ['personal', 'availabilityRanges'],
+          message: 'Os intervalos de disponibilidade não se podem sobrepor.',
+        });
+        break;
+      }
     }
     const projectIds = new Set(profile.projects.map((project) => project.id));
     for (const [index, skill] of profile.skills.entries()) {
@@ -249,6 +299,14 @@ export type Project = z.infer<typeof projectSchema>;
 export type Experience = z.infer<typeof experienceSchema>;
 export type Education = z.infer<typeof educationSchema>;
 export type CandidateLanguage = z.infer<typeof languageSchema>;
+
+/** Returns the availability range covering an ISO calendar date (inclusive), if any. */
+export function availabilityForDate(
+  ranges: readonly AvailabilityRange[] | undefined,
+  date: string,
+): AvailabilityRange | undefined {
+  return (ranges ?? []).find((range) => range.start <= date && date <= range.end);
+}
 
 export type CandidateMatchingEvidence = {
   skills: string[];

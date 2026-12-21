@@ -1,4 +1,12 @@
-import { requiredExperience, type Opportunity, type Preferences } from '@jobfinder/shared';
+import {
+  isPromisingForMe,
+  publishedToday,
+  requiredExperience,
+  type Opportunity,
+  type Preferences,
+} from '@jobfinder/shared';
+
+export { isPromisingForMe, publishedToday };
 
 const keywords: Record<string, string> = {
   LINUX_ADMINISTRATION: 'Linux',
@@ -69,18 +77,6 @@ export function matchesQuery(query: string, o: Opportunity, label: (s: string) =
     .trim()
     .split(/\s+/)
     .every((t) => words.includes(t));
-}
-
-export function publishedToday(o: Opportunity, now: number): boolean {
-  const timestamp = o.published ?? o.added;
-  const lisbonDate = (value: number) =>
-    new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Europe/Lisbon',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(value);
-  return lisbonDate(timestamp) === lisbonDate(now);
 }
 
 export type EvaluationFilter =
@@ -186,19 +182,6 @@ export function matchGuidance(match: Opportunity['match']): MatchGuidance {
         ? 'A pontuação reflete adequação observada, mas a vaga não é recomendada por estar fora das preferências atuais.'
         : null,
   };
-}
-
-export function isPromisingForMe(o: Opportunity, preferences: Preferences): boolean {
-  return (
-    !o.closedAt &&
-    o.match.status === 'review_required' &&
-    o.match.eligibility === 'unknown' &&
-    o.match.exclusions.length === 0 &&
-    o.details.role !== null &&
-    preferences.roles.includes(o.details.role) &&
-    o.match.technicalRelevance !== null &&
-    o.match.technicalRelevance >= 60
-  );
 }
 
 export function filterOpportunities(

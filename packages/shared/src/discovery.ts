@@ -288,6 +288,7 @@ export type Opportunity = Reference & {
     failureReason: string | null;
     coverage: number | null;
     manualInformationSupplied: boolean;
+    stale: boolean;
   };
 };
 export type Report = {
@@ -313,13 +314,64 @@ export type AnalysisSummary = {
   retryScheduled: number;
   manualReview: number;
 };
+export type ReviewSummary = {
+  activeNew: number;
+  newToday: number;
+  recommended: number;
+  goodMatch: number;
+  confirmed: number;
+  promising: number;
+  reviewRequired: number;
+  incomplete: number;
+  staleAnalyses: number;
+  queue: {
+    pending: number;
+    processing: number;
+    retryScheduled: number;
+    total: number;
+  };
+  failedAnalyses: number;
+  unavailableAnalyses: number;
+  manualReview: number;
+};
 export type Inbox = {
   preferences: Preferences;
   items: Opportunity[];
   report: Report | null;
   analysis: AnalysisSummary;
+  review: ReviewSummary;
   nextDiscoveryAt: number | null;
 };
+
+const lisbonDate = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Europe/Lisbon',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+/** Uses the Europe/Lisbon calendar day, regardless of the browser or server timezone. */
+export function publishedToday(o: Pick<Opportunity, 'published' | 'added'>, now: number): boolean {
+  const timestamp = o.published ?? o.added;
+  return lisbonDate.format(timestamp) === lisbonDate.format(now);
+}
+
+/**
+ * A promising vacancy is in a preferred field with relevant technical evidence, but still has
+ * unknown eligibility. It is deliberately not treated as a confirmed recommendation.
+ */
+export function isPromisingForMe(o: Opportunity, preferences: Preferences): boolean {
+  return (
+    !o.closedAt &&
+    o.match.status === 'review_required' &&
+    o.match.eligibility === 'unknown' &&
+    o.match.exclusions.length === 0 &&
+    o.details.role !== null &&
+    preferences.roles.includes(o.details.role) &&
+    o.match.technicalRelevance !== null &&
+    o.match.technicalRelevance >= 60
+  );
+}
 
 export function canAnalyseWithAi(source: Reference['source']) {
   return [...smartBoards, ...greenhouse].some((board) => board === source);

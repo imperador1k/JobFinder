@@ -5,7 +5,7 @@ Open defects, limitations and operational risks. Do not hide failing tests or we
 ## KI-01 — Full suite can time out under parallel load
 
 - **Severity:** Medium.
-- **Evidence:** During the 2026-12-21 baseline run, `apps/server/src/logging.test.ts` timed out (5000 ms) and `apps/server/src/processes.test.ts` hit `ECONNREFUSED` while the full suite ran. Both files passed in isolation (`51 passed, 3 skipped`). Later full runs passed all tests (latest: 45 files, 1797 passed, 3 skipped).
+- **Evidence:** During the 2026-12-21 baseline run, `apps/server/src/logging.test.ts` timed out (5000 ms) and `apps/server/src/processes.test.ts` hit `ECONNREFUSED` while the full suite ran. Both files passed in isolation (`51 passed, 3 skipped`). Later full runs passed all tests (latest: 46 files, 1804 passed, 3 skipped).
 - **Likely cause:** Shared local ports/process startup and CPU contention under Vitest parallelism on this workstation.
 - **Workaround:** Rerun the affected file(s) or the full suite; do not raise timeouts blindly or weaken assertions.
 - **Next step:** Investigate whether a global setup/serialization for process/network tests is appropriate without slowing the suite excessively.
@@ -34,7 +34,7 @@ Open defects, limitations and operational risks. Do not hide failing tests or we
 ## KI-05 — Broader browser/E2E flows are not automated
 
 - **Severity:** Low (dashboard layout validated).
-- **Evidence:** 2026-12-21 Playwright + Chromium validation against temporary synthetic data covered dashboard cards at 375/390/768/1440 px with no console/page errors; page width matched viewport (mobile nav horizontal scroll is intentional). Profile editing, manual details, application state and CV generation flows are not yet automated.
+- **Evidence:** 2026-12-21 Playwright + Chromium validation against temporary synthetic data covered dashboard cards, daily review summary, stale-analysis visibility and the profile availability date-range editor at 375/390/768/1440 px with no console/page errors; page width matched viewport (mobile nav horizontal scroll is intentional). Manual details, application state and CV generation flows are not yet automated.
 - **Next step:** Add reproducible local browser checks for those flows using temporary synthetic data only.
 
 ## KI-06 — Provider/repost edge cases beyond current tests
@@ -65,3 +65,10 @@ Open defects, limitations and operational risks. Do not hide failing tests or we
 - **Severity:** Low (semantics).
 - **Evidence:** When `evaluate()` is called without an evidence object, preference skills still receive 1.0 so existing no-profile flows remain stable. With an approved profile, preference-only skills receive 0.3.
 - **Next step:** Decide whether no-profile flows should always use the lower interest weight once the UI clearly reports that no profile evidence is available.
+
+## KI-11 - Availability date ranges are informational only
+
+- **Severity:** Low (scope limitation).
+- **Evidence:** Structured `personal.availabilityRanges` are editable and persisted in profile v2 JSON, but `evaluate()` does not use them; `store.test.ts` asserts that adding ranges leaves matches, scores, review summary and hard exclusions unchanged.
+- **Impact:** Date ranges help planning in the profile editor but do not filter or re-rank vacancies, and deliberately cannot override confirmed incompatibilities.
+- **Next step:** If future matching uses date ranges (for example against vacancy start dates), add explicit rules and bump `MATCH_VERSION`; never let availability bypass hard exclusions.

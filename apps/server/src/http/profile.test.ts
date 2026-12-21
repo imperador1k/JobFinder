@@ -74,6 +74,55 @@ test('stores and removes a private JPEG photo with validation', async () => {
   expect((await t.app.inject({ method: 'GET', url: '/api/v1/profile/photo', headers: {} })).statusCode).toBe(401);
 });
 
+test('adds availability date ranges without losing fields from an existing profile file', async () => {
+  mkdirSync(join(t.dataDir, 'cv'), { recursive: true, mode: 0o700 });
+  writeFileSync(join(t.dataDir, 'cv', 'profile.json'), JSON.stringify(profile));
+  const existing = await t.app.inject({ method: 'GET', url: '/api/v1/profile', headers });
+  expect(existing.statusCode).toBe(200);
+  expect(existing.json()).toEqual({ profile });
+
+  const availabilityRanges = [
+    { id: 'availability-1', start: '2027-07-01', end: '2027-09-30', kind: 'available', note: 'Exemplo' },
+    { id: 'availability-2', start: '2027-10-01', end: '2027-10-15', kind: 'limited' },
+  ];
+  const updated = {
+    ...profile,
+    personal: {
+      ...profile.personal,
+      availability: 'Disponível em 2027',
+      availabilityRanges,
+    },
+  };
+  const saved = await t.app.inject({ method: 'PUT', url: '/api/v1/profile', headers, payload: updated });
+  expect(saved.statusCode).toBe(200);
+  expect((await t.app.inject({ method: 'GET', url: '/api/v1/profile', headers })).json()).toEqual({
+    profile: updated,
+  });
+});
+
+test('rejects invalid or overlapping availability ranges without echoing notes', async () => {
+  const secret = 'NOTA PRIVADA DE EXEMPLO';
+  const cases = [
+    [{ id: 'availability-1', start: '2027-02-30', end: '2027-03-01', kind: 'available', note: secret }],
+    [{ id: 'availability-1', start: '2027-03-10', end: '2027-03-01', kind: 'available', note: secret }],
+    [
+      { id: 'availability-1', start: '2027-03-01', end: '2027-03-10', kind: 'available', note: secret },
+      { id: 'availability-2', start: '2027-03-10', end: '2027-03-20', kind: 'limited', note: secret },
+    ],
+  ];
+  for (const availabilityRanges of cases) {
+    const res = await t.app.inject({
+      method: 'PUT',
+      url: '/api/v1/profile',
+      headers,
+      payload: { ...profile, personal: { ...profile.personal, availabilityRanges } },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.body).not.toContain(secret);
+  }
+  expect(t.logs()).not.toContain(secret);
+});
+
 test('reads a legacy profile with pasted profile URLs without losing data', async () => {
   const legacy = {
     name: 'Example Person',

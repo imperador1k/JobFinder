@@ -1,7 +1,7 @@
 import { Resume } from './Resume.tsx';
 import { Cv } from './Cv.tsx';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { filterOpportunities, isPromisingForMe, matchGuidance, portals, publishedToday, type EvaluationFilter, type ExperienceFilter } from './search.ts';
+import { filterOpportunities, isPromisingForMe, matchGuidance, portals, type EvaluationFilter, type ExperienceFilter } from './search.ts';
 import { canAnalyse, defaults, ROLES, link, states, type Inbox, type Opportunity, type State } from '@jobfinder/shared';
 import { describeHealth, fetchHealth, type HealthView } from './health.ts';
 import { Profile, ImportLinks, Edit, experienceSummary, label } from './forms.tsx';
@@ -235,7 +235,7 @@ export function App() {
             : path === '/analyse-pending'
               ? `${result.processed} analisadas; ${result.remaining} ainda pendentes.`
               : path === '/reanalyse-incomplete'
-                ? `${result.queued} vagas incompletas colocadas na fila.`
+                ? `${result.queued} vagas incompletas ou desatualizadas colocadas na fila.`
                 : path === '/retry-failed'
                   ? `${result.queued} análises falhadas colocadas novamente na fila.`
                   : path === '/analyse-item'
@@ -288,11 +288,6 @@ export function App() {
     now,
   ).sort((a, b) => rank(b) - rank(a) || (b.published ?? b.added) - (a.published ?? a.added));
   const report = box?.report;
-  const active = all.filter((o) => o.state === 'new' && o.match.status !== 'excluded');
-  const today = active.filter((o) => publishedToday(o, Date.now()));
-  const excellent = active.filter((o) => o.match.status === 'recommended').length;
-  const good = active.filter((o) => o.match.status === 'good_match').length;
-  const confirm = active.filter((o) => o.match.status === 'review_required').length;
   return (
     <main>
       <header>
@@ -317,10 +312,17 @@ export function App() {
           <small>PORTUGAL &nbsp; / &nbsp; EMPREGO EM TI</small>
           <h1>Para mim</h1>
           {box && (
-            <p className="dailySummary">
-              Hoje: {today.length} {today.length === 1 ? 'oportunidade' : 'oportunidades'} · {excellent} excelentes ·{' '}
-              {good} boas · {confirm} por confirmar · {active.filter((o) => isPromisingForMe(o, preferences)).length} promissoras
-            </p>
+            <>
+              <p className="dailySummary">
+                Hoje: {box.review.newToday} novas · {box.review.confirmed} confirmadas ({box.review.recommended} excelentes ·{' '}
+                {box.review.goodMatch} boas) · {box.review.reviewRequired} por confirmar · {box.review.promising} promissoras
+              </p>
+              <p className="reviewFlags">
+                Análises:{' '}
+                <b className={box.review.staleAnalyses > 0 ? 'warn' : undefined}>{box.review.staleAnalyses} desatualizadas</b> ·{' '}
+                {box.review.queue.total} na fila · {box.review.failedAnalyses} falhadas
+              </p>
+            </>
           )}
           <div className="buttons">
             <button disabled={!box || busy} onClick={() => act('/search', 'POST')}>
@@ -382,9 +384,16 @@ export function App() {
             <p>
               Descrições · {box?.analysis.analysed ?? 0} completas · {box?.analysis.partial ?? 0} parciais ·{' '}
               {box?.analysis.pending ?? 0} pendentes · {box?.analysis.retryScheduled ?? 0} a repetir ·{' '}
-              {box?.analysis.failed ?? 0} falhadas ·{' '}
-              {box?.analysis.unavailable ?? 0} indisponíveis
+              {box?.analysis.failed ?? 0} falhadas · {box?.analysis.unavailable ?? 0} indisponíveis ·{' '}
+              {box?.review.staleAnalyses ?? 0} desatualizadas
             </p>
+            {box && box.review.staleAnalyses > 0 && (
+              <p className="warn">
+                {box.review.staleAnalyses}{' '}
+                {box.review.staleAnalyses === 1 ? 'análise desatualizada' : 'análises desatualizadas'} — usa
+                «Reanalisar incompletas ou desatualizadas» para atualizar.
+              </p>
+            )}
             <p>
               {box?.preferences.daily
                 ? `Próxima pesquisa · ${box.nextDiscoveryAt ? date(box.nextDiscoveryAt) + ' às ' + new Date(box.nextDiscoveryAt).toLocaleTimeString('pt-PT', { timeZone: 'Europe/Lisbon', hour: '2-digit', minute: '2-digit' }) : box.preferences.dailyTime ?? '07:00'} · Lisboa`
@@ -400,7 +409,7 @@ export function App() {
                 Analisar vagas pendentes
               </button>
               <button className="plain" disabled={busy} onClick={() => act('/reanalyse-incomplete', 'POST')}>
-                Reanalisar incompletas
+                Reanalisar incompletas ou desatualizadas
               </button>
               <button className="plain" disabled={busy || !box?.analysis.failed} onClick={() => act('/retry-failed', 'POST')}>
                 Repetir falhadas
@@ -411,6 +420,26 @@ export function App() {
             </div>
             {showReport && (
               <div className="analysisReport">
+                <h3>Revisão diária</h3>
+                <p>
+                  Novas ativas: {box?.review.activeNew ?? 0} · Hoje: {box?.review.newToday ?? 0}
+                </p>
+                <p>
+                  Confirmadas: {box?.review.confirmed ?? 0} ({box?.review.recommended ?? 0} excelentes ·{' '}
+                  {box?.review.goodMatch ?? 0} boas) · Por confirmar: {box?.review.reviewRequired ?? 0} · Incompletas:{' '}
+                  {box?.review.incomplete ?? 0}
+                </p>
+                <p>
+                  Promissoras: {box?.review.promising ?? 0} · Análises desatualizadas:{' '}
+                  {box?.review.staleAnalyses ?? 0} · Fila: {box?.review.queue.total ?? 0} ({box?.review.queue.pending ?? 0}{' '}
+                  pendentes · {box?.review.queue.processing ?? 0} em análise · {box?.review.queue.retryScheduled ?? 0} a
+                  repetir)
+                </p>
+                <p>
+                  Falhadas: {box?.review.failedAnalyses ?? 0} · Indisponíveis: {box?.review.unavailableAnalyses ?? 0} ·{' '}
+                  Confirmação manual: {box?.review.manualReview ?? 0}
+                </p>
+                <h3>Última pesquisa</h3>
                 <p>Recebidas: {report?.received ?? 0} · Novas: {report?.added ?? 0} · Já existentes: {report?.existing ?? 0}</p>
                 <p>Fontes tentadas: {report?.sourcesAttempted?.join(', ') || 'Ainda sem pesquisa'}</p>
                 <p>Fontes com sucesso: {report?.sourcesSuccessful?.join(', ') || '—'}</p>
@@ -636,6 +665,12 @@ export function App() {
                     ) : (
                       <p>
                         <b>Descrição:</b> Não analisada
+                      </p>
+                    )}
+                    {analysis?.stale && (
+                      <p className="warn">
+                        <b>Análise desatualizada:</b> gerada com uma versão anterior da extração; reanalisa a vaga para
+                        atualizar os dados.
                       </p>
                     )}
                     {m.exclusions.length > 0 && (

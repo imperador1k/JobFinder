@@ -162,6 +162,7 @@ export function Profile({ initial, save }: { initial: Preferences; save: (v: Pre
         As competências incluem projetos e homelab. Conta apenas experiência profissional relevante no campo dos
         anos.
       </p>
+      <p>A disponibilidade por intervalos de datas edita-se em «O meu CV», na secção «Disponibilidade por datas».</p>
       <div className="fields">
         <label>
           Anos profissionais em TI

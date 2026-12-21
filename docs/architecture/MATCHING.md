@@ -26,6 +26,7 @@ Derived from approved profile v2:
 - `projectSkills`: tags from public projects/experience entries included in CV.
 - `education`, `languages`: available for future use.
 Projects/homelab/freelance never become corporate professional years.
+Profile `personal.availability` and structured `personal.availabilityRanges` are private planning data; they are not inputs to `evaluate` and never override hard exclusions or scores.
 
 ## Weights
 

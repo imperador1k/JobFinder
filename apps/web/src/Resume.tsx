@@ -1,12 +1,16 @@
 import { useEffect, useState } from 'react';
 import {
+  AVAILABILITY_KINDS,
+  AVAILABILITY_KIND_LABELS,
   PROFILE_VERSION,
   ROLES,
   TECHNOLOGIES,
+  availabilityForDate,
   candidateProfileSchema,
   createId,
   normalizeHandle,
   parseProfile,
+  type AvailabilityKind,
   type CandidateProfile,
   type CvMode,
 } from '@jobfinder/shared';
@@ -132,6 +136,17 @@ const modeInfo: Record<CvMode, string> = {
 };
 
 type FieldError = { path: string; message: string };
+
+const lisbonToday = () => {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Lisbon',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const part = (type: string) => parts.find((item) => item.type === type)?.value ?? '';
+  return `${part('year')}-${part('month')}-${part('day')}`;
+};
 
 export function Resume({ done }: { done: () => void }) {
   const [p, setP] = useState<CandidateProfile>(starter);
@@ -344,6 +359,10 @@ export function Resume({ done }: { done: () => void }) {
       { placeholder: 'LINUX, IT_OPERATIONS, TYPESCRIPT' },
     );
 
+  const ranges = p.personal.availabilityRanges ?? [];
+  const today = lisbonToday();
+  const todayRange = availabilityForDate(ranges, today);
+
   return (
     <form className="resume-form" onSubmit={save}>
       <h2>O meu CV</h2>
@@ -372,12 +391,131 @@ export function Resume({ done }: { done: () => void }) {
           {field('Email *', p.personal.email, (v) => update((d) => void (d.personal.email = v)), 'personal.email')}
           {field('Telefone', p.personal.phone, (v) => update((d) => void (v ? (d.personal.phone = v) : delete d.personal.phone)), 'personal.phone')}
           {field('Localização *', p.personal.location, (v) => update((d) => void (d.personal.location = v)), 'personal.location')}
-          {field('Disponibilidade', p.personal.availability, (v) => update((d) => void (v ? (d.personal.availability = v) : delete d.personal.availability)), 'personal.availability')}
+          {field('Disponibilidade (texto curto para o CV)', p.personal.availability, (v) => update((d) => void (v ? (d.personal.availability = v) : delete d.personal.availability)), 'personal.availability')}
           {field('Conclusão prevista (AAAA ou AAAA-MM)', p.personal.graduationDate, (v) => update((d) => void (v ? (d.personal.graduationDate = v) : delete d.personal.graduationDate)), 'personal.graduationDate', { placeholder: '2027-07' })}
           {field('GitHub (utilizador ou URL completa)', p.personal.github, (v) => update((d) => void (d.personal.github = v || undefined)), 'personal.github', { placeholder: 'https://github.com/utilizador' })}
           {field('LinkedIn (identificador ou URL completa)', p.personal.linkedin, (v) => update((d) => void (d.personal.linkedin = v || undefined)), 'personal.linkedin', { placeholder: 'https://www.linkedin.com/in/utilizador/' })}
           {field('Portfólio (URL HTTPS)', p.personal.portfolio, (v) => update((d) => void (v ? (d.personal.portfolio = v) : delete d.personal.portfolio)), 'personal.portfolio', { placeholder: 'https://exemplo.pt' })}
         </div>
+      </section>
+
+      <section>
+        <h3>Disponibilidade por datas</h3>
+        <p className="hint">
+          Planeamento privado guardado apenas no perfil local. Não entra no CV nem altera automaticamente
+          exclusões do matching; o texto curto acima continua a ser a linha do CV.
+        </p>
+        <p className="hint" role="status">
+          {todayRange
+            ? `Hoje (${today}): ${AVAILABILITY_KIND_LABELS[todayRange.kind]}${todayRange.note ? ` — ${todayRange.note}` : ''}.`
+            : `Hoje (${today}): sem intervalo definido.`}
+        </p>
+        {err('personal.availabilityRanges') && (
+          <small className="bad">{err('personal.availabilityRanges')}</small>
+        )}
+        {ranges.map((range, index) => {
+          const base = `personal.availabilityRanges.${index}`;
+          const startError = err(`${base}.start`);
+          const endError = err(`${base}.end`);
+          const noteError = err(`${base}.note`);
+          return (
+            <div key={range.id} className="row">
+              <div className="fields">
+                <label className={startError ? 'invalid' : undefined}>
+                  Início
+                  <input
+                    type="date"
+                    value={range.start}
+                    onChange={(e) =>
+                      update((d) => void (d.personal.availabilityRanges![index]!.start = e.target.value))
+                    }
+                  />
+                  {startError && <small className="bad">{startError}</small>}
+                </label>
+                <label className={endError ? 'invalid' : undefined}>
+                  Fim
+                  <input
+                    type="date"
+                    min={range.start || undefined}
+                    value={range.end}
+                    onChange={(e) =>
+                      update((d) => void (d.personal.availabilityRanges![index]!.end = e.target.value))
+                    }
+                  />
+                  {endError && <small className="bad">{endError}</small>}
+                </label>
+                <label>
+                  Estado
+                  <select
+                    value={range.kind}
+                    onChange={(e) =>
+                      update(
+                        (d) =>
+                          void (d.personal.availabilityRanges![index]!.kind = e.target.value as AvailabilityKind),
+                      )
+                    }
+                  >
+                    {AVAILABILITY_KINDS.map((kind) => (
+                      <option key={kind} value={kind}>
+                        {AVAILABILITY_KIND_LABELS[kind]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className={noteError ? 'invalid' : undefined}>
+                  Nota (opcional)
+                  <input
+                    value={range.note ?? ''}
+                    maxLength={120}
+                    placeholder="Ex.: aulas, part-time, férias"
+                    onChange={(e) =>
+                      update((d) => {
+                        const item = d.personal.availabilityRanges![index]!;
+                        if (e.target.value) item.note = e.target.value;
+                        else delete item.note;
+                      })
+                    }
+                  />
+                  {noteError && <small className="bad">{noteError}</small>}
+                </label>
+              </div>
+              <div className="buttons">
+                <button
+                  type="button"
+                  className="plain"
+                  onClick={() =>
+                    update((d) => {
+                      const list = d.personal.availabilityRanges;
+                      if (!list) return;
+                      list.splice(index, 1);
+                      if (!list.length) delete d.personal.availabilityRanges;
+                    })
+                  }
+                >
+                  Remover intervalo
+                </button>
+              </div>
+            </div>
+          );
+        })}
+        {ranges.length < 24 && (
+          <button
+            type="button"
+            className="plain"
+            onClick={() =>
+              update((d) => {
+                (d.personal.availabilityRanges ??= []).push({
+                  id: createId('availability'),
+                  start: '',
+                  end: '',
+                  kind: 'available',
+                });
+              })
+            }
+          >
+            + Adicionar intervalo
+          </button>
+        )}
       </section>
 
       <section>

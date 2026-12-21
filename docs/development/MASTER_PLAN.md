@@ -61,11 +61,15 @@ Goal: make the daily review fast and clear.
 
 Deliverables: prominent confirmed matches, clearly separated promising/review items, stale-analysis visibility, progress summaries, and reports that never leak private fields.
 
+Status: M4-01 aggregate daily review summary/stale-analysis visibility and M4-02 four-viewport browser validation are complete (session 3).
+
 ### Milestone 5 — Personalisation and feedback
 
 Goal: learn from the candidate's own decisions without inventing facts.
 
 Deliverables: editable availability by date range, preference history, and feedback signals that influence ordering but never override hard exclusions.
+
+Status: M5-01 editable availability by date range is complete (session 4); M5-02 feedback signals remains.
 
 ### Milestone 6 — Notifications
 

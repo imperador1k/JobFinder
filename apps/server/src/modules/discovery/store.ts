@@ -22,6 +22,7 @@ import { discoverySettings as settings, cvVersions, opportunities, opportunityAn
 import { evaluate } from './match.ts';
 import { fetchBoard, type Lead } from './boards.ts';
 import { analysisSummary, enqueueAnalysis } from './analysis-queue.ts';
+import { isStaleAnalysis, summarizeReview } from './review.ts';
 
 export const keyOf = ({ source, id }: Reference) => source + ':' + id;
 const config = (db: Database) => db.orm.select().from(settings).get();
@@ -126,15 +127,21 @@ export function inbox(db: Database, candidate?: CandidateProfile, now = Date.now
               failureReason: analysisRows.get(row.key)!.failureReason,
               coverage: analysisRows.get(row.key)!.coverage,
               manualInformationSupplied: analysisRows.get(row.key)!.manualInformation,
+              stale: isStaleAnalysis(
+                analysisRows.get(row.key)!.status,
+                analysisRows.get(row.key)!.extractorVersion,
+              ),
             }
           : undefined,
       };
     });
+  const analysis = analysisSummary(db);
   return {
     preferences: p,
     items,
     report: cfg?.report ? reportSchema.parse(JSON.parse(cfg.report)) : null,
-    analysis: analysisSummary(db),
+    analysis,
+    review: summarizeReview(items, p, analysis, now),
     nextDiscoveryAt: p.daily ? nextDailyAt(now, p.dailyTime ?? '07:00') : null,
   };
 }

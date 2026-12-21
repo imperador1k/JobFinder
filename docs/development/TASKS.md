@@ -47,15 +47,15 @@ Stable IDs are used across sessions. Status values: `done`, `in_progress`, `next
 
 | ID | Task | Status | Notes |
 |---|---|---|---|
-| M4-01 | Daily review summary and stale-analysis visibility | next | Keep private fields out of reports; aggregate counts only. |
-| M4-02 | Browser validation at 375/390/768/1440 px | done | Dashboard layout/explanations validated with local Playwright + synthetic temp data; no console errors. |
+| M4-01 | Daily review summary and stale-analysis visibility | done | `review.ts`, shared `ReviewSummary`/`analysis.stale`, `inbox()` aggregation, dashboard hero/sidebar/report/stale warnings; 3 tests; browser-validated; aggregate counts only. |
+| M4-02 | Browser validation at 375/390/768/1440 px | done | Dashboard layout/explanations/review summary validated with local Playwright + synthetic temp data; no console errors. |
 
 ## Milestone 5 — Personalisation
 
 | ID | Task | Status | Notes |
 |---|---|---|---|
-| M5-01 | Editable availability by date range | next | Profile currently has class times and single availability text; prefer additive migration and synthetic-data tests. |
-| M5-02 | Feedback signals without overriding hard exclusions | not_started | |
+| M5-01 | Editable availability by date range | done | Optional additive `personal.availabilityRanges` in profile v2 JSON (no SQLite migration); shared validation (real dates, non-overlap, max 24); profile editor section; 4 new tests; matching/exclusions invariant; browser-validated 375/390/768/1440. |
+| M5-02 | Feedback signals without overriding hard exclusions | next | Ordering/explanations only; never override hard exclusions, blocking gaps or unknown facts. |
 
 ## Milestone 6 — Notifications
 
@@ -80,7 +80,7 @@ Stable IDs are used across sessions. Status values: `done`, `in_progress`, `next
 
 | ID | Task | Status | Notes |
 |---|---|---|---|
-| M9-01 | Full suite at milestone | done | Latest: 45 files, 1797 passed, 3 skipped. |
+| M9-01 | Full suite at milestone | done | Latest: 46 files, 1804 passed, 3 skipped (session 4). |
 | M9-02 | Migration and backup/restore tests on synthetic DB | done | Existing tests pass; re-run after schema changes. |
-| M9-03 | Broader browser/E2E validation | in_progress | Dashboard layout done; profile edit/manual details/application/CV flows still to automate. |
+| M9-03 | Broader browser/E2E validation | in_progress | Dashboard layout and profile availability editor validated; manual details/application/CV flows still to automate. |
 | M9-04 | Authorised deployment | blocked | Requires explicit user authorisation; no deployment performed. |

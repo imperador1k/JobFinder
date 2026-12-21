@@ -114,3 +114,19 @@ ADR-style records. Each decision describes context, the choice and its consequen
 - **Context:** Matching unit tests did not exercise description fetch → extraction → queue merge → inbox matching, and live provider calls are forbidden for deterministic tests.
 - **Decision:** Use temporary SQLite databases and synthetic provider-shaped JSON payloads with mocked global `fetch` to test full descriptions. Include privacy markers in synthetic text and assert they never reach stored rows. Test provider failure/dedup/repost behavior through `discover()`/`insert()` with injected loaders.
 - **Consequences:** Offline deterministic coverage of real code paths without candidate data, network access or quota. Tests remain isolated per temporary directory and clean up afterwards.
+
+## ADR-015 - Aggregate daily review summary and extractor-version stale flag
+
+- **Date:** 2026-12-21.
+- **Status:** Accepted.
+- **Context:** The dashboard needed a daily review summary and visibility into analyses produced by older extraction rules without exposing private vacancy data or forcing a schema migration.
+- **Decision:** Derive `analysis.stale` on inbox read when a completed analysis (`analysed`, `partial`, `manual_review`) has `extractorVersion < FACTS_VERSION`. Build `Inbox.review` from aggregate counts only via `summarizeReview()` in `apps/server/src/modules/discovery/review.ts`; share `publishedToday()` and `isPromisingForMe()` in `@jobfinder/shared` so server and web agree on Lisbon-day and promising-role rules.
+- **Consequences:** No schema migration; stale analyses are visible in summary, sidebar warning, report panel and per-card warning. Review output carries only numbers and fixed labels, never titles, descriptions, contacts, profile fields or raw responses. The existing "reanalyse incomplete" action already requeues older extractor versions.
+
+## ADR-016 - Editable availability date ranges are additive and never override matching
+
+- **Date:** 2026-12-21.
+- **Status:** Accepted.
+- **Context:** The profile had a single short availability text and preferences had class times, but no date-ranged availability planning. Existing profile JSON files and matching semantics had to remain compatible.
+- **Decision:** Add optional `personal.availabilityRanges` (`id`, inclusive ISO `start`/`end`, `kind` = `available|limited|unavailable`, optional short note; max 24) to profile v2 with strict validation (real dates, `start <= end`, unique ids, non-overlapping ranges). Persist additively in `data/cv/profile.json` with no SQLite migration; existing profiles parse unchanged. Edit it in "O meu CV" and keep `personal.availability` as the short CV line. The ranges stay private planning data: they are not rendered in CVs or sent to Groq, and matching ignores them so they cannot override hard exclusions. `availabilityForDate()` is a pure inclusive lookup helper.
+- **Consequences:** Profiles remain backwards compatible and no schema migration is needed. Date ranges provide editor context (including today's Lisbon-date status) without changing scores, statuses or the 40 acceptance scenarios. Future matching integration would require explicit rules and a `MATCH_VERSION` bump.

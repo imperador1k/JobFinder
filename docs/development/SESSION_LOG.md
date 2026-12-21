@@ -104,3 +104,109 @@ Read `CURRENT_STATE.md`, `TASKS.md` and `NEXT_SESSION.md`. Start with M1-08 (sta
 ### Next session
 
 Milestone 1 is complete. Start with M4-01 (daily review summary and stale-analysis visibility, aggregate/privacy-safe) or M5-01 (editable availability by date range), then M2-01 once official provider docs/permission are verified. Do not touch production, commit, push or deploy without explicit authorisation.
+
+## 2026-12-21 - Session 3: Milestone 4-01 daily review summary and stale-analysis visibility
+
+### Starting point
+
+- Continued from committed baseline `b95a96b document JobFinder 3.0 baseline and refine matching evidence`.
+- Read-only inspection of `store.ts`, `analysis-queue.ts`, shared discovery types, `diagnose.ts`, dashboard `App.tsx`/`search.ts` and existing tests.
+- No commit, push, merge, deployment or production access.
+
+### Work completed
+
+- Added `apps/server/src/modules/discovery/review.ts`:
+  - `isStaleAnalysis(status, extractorVersion, factsVersion)` flags completed analyses (`analysed`, `partial`, `manual_review`) from an extractor older than `FACTS_VERSION`;
+  - `summarizeReview(items, preferences, analysis, now)` computes aggregate-only daily review counts: active new, new today (Lisbon calendar day via shared helper), confirmed/recommended/good_match, promising, review_required, incomplete, stale analyses, queue totals, failed/unavailable/manual-review counts.
+- Extended `packages/shared/src/discovery.ts`:
+  - added `ReviewSummary`, `Inbox.review`, per-item `analysis.stale`;
+  - moved `publishedToday()` and `isPromisingForMe()` to shared; `apps/web/src/search.ts` re-exports them to preserve existing imports.
+- Updated `store.ts` `inbox()` to derive stale flags and `review` on every read without a schema migration.
+- Updated dashboard:
+  - hero daily summary from server review counts plus stale/queue/failed flags;
+  - sidebar stale-analysis count, warning and renamed "Reanalisar incompletas ou desatualizadas" action (existing endpoint already requeues older extractor versions);
+  - report panel "Revisão diária" block with active/today, confirmed split, pending/incomplete, promising, stale, queue and failure/manual-review counts;
+  - card warning "Análise desatualizada" when `analysis.stale` is true;
+  - CSS for review flags and report headings.
+- Added `apps/server/src/modules/discovery/review.test.ts` (3 tests): summary math/filters, stale predicate status/version matrix, and `inbox()` privacy check with candidate secret markers.
+- Browser-validated with local Playwright + Chromium against temporary synthetic `DATA_DIR` (API 4310 + Vite 5173):
+  - 375x812, 390x844, 768x1024, 1440x900;
+  - 5 synthetic cards rendered, document width matched viewport at every size, no console or page errors;
+  - hero review text, stale/queue flags, report heading/counts and stale card warning present;
+  - mobile nav horizontal scroll remains intentional.
+- Updated persistent docs: `CURRENT_STATE.md`, `TASKS.md`, `NEXT_SESSION.md`, `TEST_REPORT.md`, `KNOWN_ISSUES.md`, `DECISIONS.md` (ADR-015) and `MASTER_PLAN.md`.
+
+### Verification
+
+- Targeted tests: 8 files, 61 passed; review/diagnose/discovery route 3 files, 24 passed.
+- `npm run build`: passed; 139 modules, JS 400.68 kB (120.80 kB gzip), CSS 7.40 kB (2.37 kB gzip).
+- Full `npm test -- --reporter=dot`: passed; 46 files, 1800 passed, 3 skipped (~44.2 s).
+- `git diff --check`: clean.
+
+### Decisions
+
+- Daily review summary is aggregate-only and derived on read; no private fields in review output (ADR-015).
+- Stale is defined by completed analysis with `extractorVersion < FACTS_VERSION`; missing queue rows are not stale.
+
+### Open items
+
+- M5-01 editable availability by date range is next.
+- M2 provider audit remains blocked on verified official documentation/permission.
+- Production diagnostics remain unverified until authorised deployment/migration.
+- Broader browser E2E flows (profile edit, manual details, application state, CV) not automated yet.
+- Local old `data/jobfinder.db` remains untouched/unmigrated.
+
+### Next session
+
+Read `CURRENT_STATE.md`, `TASKS.md` and `NEXT_SESSION.md`. Start with M5-01 (editable availability by date range). Do not touch production, commit, push or deploy without explicit authorisation.
+
+## 2026-12-21 - Session 4: M5-01 editable availability by date range
+
+### Starting point
+
+- Continued from uncommitted M4-01 work on branch `main` (latest commit `b95a96b`).
+- Inspected shared candidate/profile schemas, profile route and tests, profile editor UI, matching rules and database migration setup.
+- No commit, push, merge, deployment or production access.
+
+### Work completed
+
+- Extended `packages/shared/src/candidate.ts`:
+  - added optional `personal.availabilityRanges` (max 24) using `availabilityRangeSchema` with `id`, inclusive ISO `start`/`end`, `kind` (`available`, `limited`, `unavailable`) and optional short note;
+  - validation rejects invalid calendar dates, reversed ranges, overlaps, duplicate ids and unknown kinds; existing profiles without the field parse unchanged (no default inserted);
+  - added `AVAILABILITY_KINDS`, `AVAILABILITY_KIND_LABELS` and pure `availabilityForDate()` inclusive lookup helper.
+- Updated `apps/web/src/Resume.tsx`: new "Disponibilidade por datas" editor with date inputs, state selector, optional note, remove/add controls, current Lisbon-date status, error highlighting and a clear privacy/matching hint; kept `personal.availability` as the short CV line. Added a discoverability note in `forms.tsx`.
+- No SQLite migration: profile remains JSON at `data/cv/profile.json` with an optional additive field; CV template, Groq payloads and matching untouched.
+- Tests added:
+  - `candidate.test.ts` (+1): schema, helper, backwards compatibility, invalid cases and matching-evidence invariance;
+  - `profile.test.ts` (+2): existing profile file preservation, ranges saved/read back, invalid/overlapping rejection without echoing private notes to responses or logs;
+  - `store.test.ts` (+1): availability ranges leave matches, scores, review summary and hard exclusions unchanged.
+- Browser-validated with local Playwright + Chromium against temporary synthetic `DATA_DIR` (API 4310 + Vite 5173):
+  - 375x812, 390x844, 768x1024, 1440x900;
+  - dialog inside viewport, document width matched viewport, no console or page errors;
+  - availability heading, privacy hint, today status and all fields present;
+  - overlap validation message shown on save, then corrected dates saved successfully and persisted both ranges while preserving `personal.availability`.
+- Updated persistent docs: `CURRENT_STATE.md`, `TASKS.md`, `NEXT_SESSION.md`, `TEST_REPORT.md`, `KNOWN_ISSUES.md` (KI-11), `DECISIONS.md` (ADR-016), `MASTER_PLAN.md`, `PRIVACY.md` and `MATCHING.md`.
+
+### Verification
+
+- Targeted tests: 3 files, 18 passed (including 4 new tests).
+- `npm run build`: passed; 139 modules, JS 404.45 kB (121.83 kB gzip), CSS 7.40 kB (2.37 kB gzip), `postal-mime` chunk 85.65 kB (30.35 kB gzip).
+- Full `npm test -- --reporter=dot`: passed; 46 files, 1804 passed, 3 skipped (~44.7 s).
+- `git diff --check`: clean.
+
+### Decisions
+
+- Availability date ranges are additive private profile data in JSON; no SQLite migration (ADR-016).
+- Availability ranges never change matching, scores, review summary or hard exclusions; `MATCH_VERSION` stays 3.
+
+### Open items
+
+- M5-02 feedback signals without overriding hard exclusions is next.
+- M2 provider audit remains blocked on verified official documentation/permission.
+- Production diagnostics remain unverified until authorised deployment/migration.
+- Broader browser E2E flows (manual details, application state, CV) still to automate.
+- Local old `data/jobfinder.db` remains untouched/unmigrated.
+
+### Next session
+
+Read `CURRENT_STATE.md`, `TASKS.md` and `NEXT_SESSION.md`. Start with M5-02 (feedback signals without overriding hard exclusions). Do not touch production, commit, push or deploy without explicit authorisation.
