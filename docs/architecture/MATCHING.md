@@ -1,0 +1,118 @@
+# Matching architecture
+
+Source of truth: `apps/server/src/modules/discovery/match.ts` (`evaluate`, `MATCH_VERSION`), shared contracts in `packages/shared/src/discovery.ts` and evidence derivation in `packages/shared/src/candidate.ts`.
+
+## Core principles
+
+- Matching is **derived on every read** from stored `Details`, `Preferences` and optional `CandidateMatchingEvidence`. No match result is persisted.
+- `MATCH_VERSION` is bumped when interpretation changes (currently **3**). No database migration is required.
+- **Unknowns never earn points.** Scores are normalised over observed criteria only.
+- **Scores are not probabilities** of employment or hiring.
+- **Confirmed hard exclusions override scores and recommendations.**
+- Missing facts are split into **blocking** and **informational** gaps.
+
+## Inputs
+
+### Vacancy details
+Controlled codes extracted from titles/descriptions or confirmed manually: role, seniority, skills, district, work model, Portugal eligibility, contract, paid status, confirmed minimum pay, workload, hours, end time, class/exam period, experienced requirements, finalist policy.
+
+### Preferences
+Selected roles, skills, districts, work models, professional years, class start, practical class start, commute minutes and daily-search options.
+
+### Candidate evidence
+Derived from approved profile v2:
+- `skills`: tags from skills enabled for matching (`includeInMatching ?? includeInCv`).
+- `professionalSkills`: matching-enabled skills with `professionalUse`.
+- `projectSkills`: tags from public projects/experience entries included in CV.
+- `education`, `languages`: available for future use.
+Projects/homelab/freelance never become corporate professional years.
+
+## Weights
+
+Total 100:
+
+| Criterion | Weight | Notes |
+|---|---|---|
+| Preferred role | 15 | Known mismatch earns 0 and forces `not_recommended`. |
+| Skills with evidence | 15 | Fraction = average evidence tier across vacancy skills. |
+| Seniority | 10 | Senior/leadership exclusion; mid = 0.5; unknown blocks. |
+| Mandatory professional experience | 5 | Only `REQUIRED` entries count; preferred/optional/unknown never become mandatory. |
+| Finalist admission | 5 | `no` excludes; `unknown` is informational. |
+| Schedule and commute | 20 | Fixed hours, class/exam period, practical vs theory conflict, travel. |
+| Work model and location | 15 | Remote from Portugal = 1.0; hybrid = 0.85; on-site = 0.6. Unknown/missing required location blocks. |
+| Contract type | 5 | Services adds a question; missing is informational. |
+| Confirmed pay/minimum | 10 | Requires `paid=yes` and `minimumConfirmed=yes`; unpaid or confirmed below minimum excludes. |
+
+Coverage is the sum of assessed weights. A numeric score exists only when there is no exclusion, role is known and coverage >= 60.
+
+## Evidence tiers (MATCH_VERSION 3)
+
+With an approved profile (evidence object present):
+
+| Evidence | Fraction |
+|---|---|
+| Professional use of skill | 1.0 |
+| Profile skill evidence | 0.8 |
+| Public project/experience evidence | 0.6 |
+| Preference-only interest | 0.3 |
+
+Preference-only skills never outrank project evidence. Reasons text distinguishes skills with evidence from preference-only ones. Without any profile evidence object, the legacy preference weight 1.0 is preserved for no-profile flows (see KI-10).
+
+`technicalRelevance` normalises technical points (role 40 + skills 60) over observed technical criteria only. `technicalCoverage` reports which share of technical signals was observed. It can be present on excluded roles and is null only when neither role nor skills are observed.
+
+## Blocking vs informational gaps
+
+### Blocking (cannot become confirmed best match)
+- Unknown role.
+- Unknown seniority.
+- Unknown mandatory experience (including mixed known + unknown entries).
+- Unknown work model.
+- Missing office district for hybrid/on-site roles.
+- Remote role with unconfirmed hiring in Portugal.
+
+These produce `review_required` when a score exists, or `incomplete` when coverage/role is insufficient. They are not exclusions.
+
+### Informational (questions + lower coverage only)
+- Salary/pay/minimum not stated.
+- Workload/hours/end time/period not stated.
+- Services contract.
+- Finalist preference unknown.
+- Exam-period reminder.
+
+They never remove an otherwise suitable junior role from best matches.
+
+## Confirmed exclusions
+
+- Senior/leadership seniority (`SENIOR`, `STAFF`, `LEAD`, `PRINCIPAL`, `MANAGER`, `DIRECTOR`).
+- Mandatory experience >= 4 years.
+- Unpaid work (`paid=no`).
+- Confirmed below applicable minimum (`minimumConfirmed=no`).
+- Mandatory rotating shifts, night work or regular on-call.
+- Work model outside preferences.
+- Remote role not allowed from Portugal.
+- Office district outside preferred districts (hybrid/on-site only; remote ignores district).
+- Confirmed refusal of finalists (`finalYear=no`).
+
+Excluded items keep `score: null`, retain reasons/questions/technical relevance, and remain inspectable in the excluded filter.
+
+## Statuses and eligibility
+
+- `eligibility`: `eligible`, `stretch`, `excluded`, `unknown`.
+- `status`:
+  - `excluded`: confirmed incompatibility.
+  - `incomplete`: insufficient facts for a score.
+  - `review_required`: blocking gap (or unconfirmed mandatory experience).
+  - `stretch`: mandatory 1-3 years above candidate or mid-level seniority.
+  - `not_recommended`: role mismatch or score below 65.
+  - `good_match`: score >= 65 (and not otherwise blocked).
+  - `recommended`: score >= 85 and coverage >= 80% (no blocking gap, no mismatch, not stretch/mid).
+
+Junior-first ranking in the web app adds a small `juniorBoost` for internship/trainee/entry/graduate/associate/engineer I/level 1/junior. "Promising" cards are `review_required`, `eligibility=unknown`, no exclusions, preferred role and technical relevance >= 60.
+
+## Acceptance tests
+
+`apps/server/src/modules/discovery/acceptance.test.ts` preserves 40 required scenarios:
+- 36 evaluation scenarios (eligibility, gaps, evidence tiers, location, role mismatch, technical relevance, incomplete data).
+- 4 mixed-title extraction scenarios.
+
+Regression tests are also in `match.test.ts`, `diagnose.test.ts` and `packages/shared/src/candidate.test.ts`. Never remove scenarios or weaken assertions.

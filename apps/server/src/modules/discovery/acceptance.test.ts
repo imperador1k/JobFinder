@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import { defaults, emptyDetails, type Details } from '@jobfinder/shared';
+import {
+  defaults,
+  emptyDetails,
+  type CandidateMatchingEvidence,
+  type Details,
+} from '@jobfinder/shared';
 import { extractFacts } from '../facts/extract-facts.ts';
 import { evaluate } from './match.ts';
 
@@ -20,10 +25,18 @@ const ideal: Details = {
   paid: 'yes',
   minimumConfirmed: 'yes',
 };
-const check = (patch: Partial<Details>, profile = defaults) => evaluate({ ...ideal, ...patch }, profile);
+const check = (patch: Partial<Details>, profile = defaults, evidence?: CandidateMatchingEvidence) =>
+  evaluate({ ...ideal, ...patch }, profile, evidence);
 const best = (patch: Partial<Details>) => ['recommended', 'good_match'].includes(check(patch).status);
 const required = (min: number, requirement: 'REQUIRED' | 'PREFERRED' | 'OPTIONAL' | 'UNKNOWN') =>
   [{ area: 'GENERAL' as const, min, max: null, requirement }];
+const noEvidence: CandidateMatchingEvidence = {
+  skills: [],
+  professionalSkills: [],
+  projectSkills: [],
+  education: [],
+  languages: [],
+};
 
 describe('acceptance: junior-first eligibility and recommendations', () => {
   test('1. explicit no-experience junior role is recommended', () => {
@@ -150,6 +163,133 @@ describe('acceptance: junior-first eligibility and recommendations', () => {
 
   test('20. confirmed refusal of finalists is excluded', () => {
     expect(check({ finalYear: 'no' }).status).toBe('excluded');
+  });
+
+  test('21. preference-only skill evidence is weaker than project evidence', () => {
+    const preferenceOnly = check({}, defaults, noEvidence);
+    const project = check({}, defaults, { ...noEvidence, projectSkills: ['NODEJS'] });
+    expect(preferenceOnly.technicalRelevance).toBe(58);
+    expect(project.technicalRelevance).toBe(76);
+    expect(project.technicalRelevance!).toBeGreaterThan(preferenceOnly.technicalRelevance!);
+    expect(preferenceOnly.reasons.join()).toContain('apenas por preferência');
+  });
+
+  test('22. professional evidence outranks profile-only and project-only evidence', () => {
+    const profile = check({}, defaults, { ...noEvidence, skills: ['NODEJS'] });
+    const professional = check({}, defaults, {
+      ...noEvidence,
+      skills: ['NODEJS'],
+      professionalSkills: ['NODEJS'],
+    });
+    expect(profile.technicalRelevance).toBe(88);
+    expect(professional.technicalRelevance).toBe(100);
+  });
+
+  test('23. unknown role blocks a recommendation and yields no score', () => {
+    const result = check({ role: null });
+    expect(result).toMatchObject({ status: 'incomplete', score: null });
+    expect(result.questions).toContain('Confirmar função');
+  });
+
+  test('24. unknown work model stays unconfirmed, not excluded', () => {
+    const result = check({ model: 'unknown' });
+    expect(result).toMatchObject({ status: 'review_required', eligibility: 'unknown' });
+    expect(result.exclusions).toEqual([]);
+  });
+
+  test('25. hybrid role without district needs location confirmation', () => {
+    const result = check({ model: 'hybrid', district: null });
+    expect(result).toMatchObject({ status: 'review_required', eligibility: 'unknown' });
+    expect(result.exclusions).toEqual([]);
+    expect(result.questions).toContain('Confirmar regime e localização');
+  });
+
+  test('26. on-site role outside preferred districts is excluded', () => {
+    expect(check({ model: 'on_site', district: 'PORTO' })).toMatchObject({
+      status: 'excluded',
+      score: null,
+    });
+  });
+
+  test('27. services contract is a question, not an exclusion', () => {
+    const result = check({ contract: 'services' });
+    expect(result.status).toBe('recommended');
+    expect(result.exclusions).toEqual([]);
+    expect(result.questions).toContain('Prestação de serviços. Verificar condições');
+  });
+
+  test('28. confirmed pay below the applicable minimum is excluded', () => {
+    const result = check({ minimumConfirmed: 'no' });
+    expect(result).toMatchObject({ status: 'excluded', score: null });
+    expect(result.exclusions).toContain('Abaixo do mínimo aplicável confirmado');
+  });
+
+  test('29. too little information yields no score and incomplete status', () => {
+    const result = check({
+      model: 'unknown',
+      hours: 'unknown',
+      end: null,
+      paid: 'unknown',
+      minimumConfirmed: 'unknown',
+      contract: null,
+      finalYear: 'unknown',
+      district: null,
+    });
+    expect(result).toMatchObject({ status: 'incomplete', score: null });
+    expect(result.questions).toContain(
+      'Sem pontuação até conhecer a função e pelo menos 60% dos critérios',
+    );
+  });
+
+  test('30. no role and no skills yields no technical relevance', () => {
+    const result = evaluate({ ...ideal, role: null, skills: [] }, defaults);
+    expect(result.technicalRelevance).toBeNull();
+    expect(result.technicalCoverage).toBe(0);
+  });
+
+  test('31. exam-only period avoids practical-class conflicts', () => {
+    const result = check({ end: '19:01', period: 'exams_only' });
+    expect(result.questions.join()).not.toContain('práticas');
+    expect(result.questions.join()).toContain('exame');
+  });
+
+  test('32. commute time can turn a schedule into a practical-class conflict', () => {
+    const result = evaluate(
+      { ...ideal, model: 'hybrid', district: 'LISBOA', end: '18:00', period: 'classes' },
+      { ...defaults, commute: 61 },
+    );
+    expect(result.questions.join()).toContain('práticas');
+  });
+
+  test('33. unknown final-year preference is informational and remains a best match', () => {
+    const result = check({ finalYear: 'unknown' });
+    expect(result.status).toBe('recommended');
+    expect(result.exclusions).toEqual([]);
+    expect(result.questions).toContain('Confirmar se aceita finalistas');
+    expect(result.coverage).toBe(95);
+  });
+
+  test('34. role outside preferences is never recommended despite a high score', () => {
+    const result = check({ role: 'FRONTEND_DEVELOPMENT' });
+    expect(result.status).toBe('not_recommended');
+    expect(result.eligibility).toBe('eligible');
+    expect(result.exclusions).toEqual([]);
+    expect(result.reasons.join()).toContain('Outra função — 0/15');
+  });
+
+  test('35. excluded senior role still reports technical relevance without a score', () => {
+    const result = check({ seniority: 'SENIOR' });
+    expect(result).toMatchObject({ status: 'excluded', score: null });
+    expect(result.technicalRelevance).toBe(100);
+    expect(result.technicalCoverage).toBe(100);
+  });
+
+  test('36. title-only facts remain incomplete despite a preferred role', () => {
+    const result = evaluate({ ...emptyDetails, role: 'BACKEND_DEVELOPMENT' }, defaults);
+    expect(result).toMatchObject({ status: 'incomplete', score: null });
+    expect(result.coverage).toBe(15);
+    expect(result.technicalRelevance).toBe(100);
+    expect(result.technicalCoverage).toBe(40);
   });
 });
 

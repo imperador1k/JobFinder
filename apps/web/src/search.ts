@@ -164,6 +164,30 @@ export type OpportunityFilters = {
   query: string;
 };
 
+export type MatchGuidance = {
+  blockedConfirmation: boolean;
+  confirmHeading: string;
+  confirmNote: string | null;
+  mismatchNote: string | null;
+};
+
+/** Human-readable guidance for the card: what blocks confirmation and why a score is not a probability. */
+export function matchGuidance(match: Opportunity['match']): MatchGuidance {
+  const blockedConfirmation = match.status === 'review_required' || match.status === 'incomplete';
+  return {
+    blockedConfirmation,
+    confirmHeading: blockedConfirmation ? 'Lacunas que impedem confirmação' : 'Pontos a confirmar',
+    confirmNote:
+      blockedConfirmation && match.questions.length > 0
+        ? 'Sem estes dados a vaga não pode ser considerada uma recomendação confirmada.'
+        : null,
+    mismatchNote:
+      match.status === 'not_recommended' && match.score !== null && match.score >= 65
+        ? 'A pontuação reflete adequação observada, mas a vaga não é recomendada por estar fora das preferências atuais.'
+        : null,
+  };
+}
+
 export function isPromisingForMe(o: Opportunity, preferences: Preferences): boolean {
   return (
     !o.closedAt &&

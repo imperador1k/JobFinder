@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { defaults, emptyDetails, type Opportunity } from '@jobfinder/shared';
 import {
   filterOpportunities,
+  matchGuidance,
   isPromisingForMe,
   matchesEvaluation,
   matchesExperience,
@@ -259,4 +260,31 @@ test('experience filter combines with state, role, text search and closed jobs',
   expect(run({ evaluation: 'best', experience: 'within', query: 'linux backend' })).toEqual([preferredNew]);
   expect(run({ role: 'FRONTEND_DEVELOPMENT', query: 'react' })).toEqual([otherRole]);
   expect(run({ query: 'linux backend' })).toEqual([fiveNew, fiveClosed, preferredNew]);
+});
+
+test('match guidance highlights blocking gaps and mismatch without treating scores as probabilities', () => {
+  const match = (status: Opportunity['match']['status'], extra: Partial<Opportunity['match']> = {}) => ({
+    ...item.match,
+    status,
+    questions: ['Confirmar experiência mínima'],
+    ...extra,
+  });
+  const blocked = matchGuidance(match('review_required'));
+  expect(blocked).toMatchObject({
+    blockedConfirmation: true,
+    confirmHeading: 'Lacunas que impedem confirmação',
+  });
+  expect(blocked.confirmNote).toContain('não pode ser considerada uma recomendação confirmada');
+  expect(matchGuidance(match('incomplete')).blockedConfirmation).toBe(true);
+
+  const good = matchGuidance(match('good_match', { questions: [] }));
+  expect(good).toMatchObject({
+    blockedConfirmation: false,
+    confirmHeading: 'Pontos a confirmar',
+    confirmNote: null,
+    mismatchNote: null,
+  });
+
+  expect(matchGuidance(match('not_recommended', { score: 85 })).mismatchNote).toContain('fora das preferências');
+  expect(matchGuidance(match('not_recommended', { score: 40 })).mismatchNote).toBeNull();
 });

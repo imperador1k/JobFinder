@@ -6,7 +6,7 @@ const minutes = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock
  * Changes whenever the interpretation of a vacancy changes. Matching is derived from the stored
  * details on every read, so a new version is applied automatically without a database migration.
  */
-export const MATCH_VERSION = 2;
+export const MATCH_VERSION = 3;
 
 /** Career stages compatible with a final-year student looking for a first IT role. */
 const JUNIOR_SENIORITIES = [
@@ -32,8 +32,9 @@ export function isJuniorSeniority(seniority: Details['seniority']): boolean {
  * Points are normalised only over observed criteria. Unknowns never earn points.
  *
  * A missing value has one of two consequences:
- * - blocking: eligibility itself is unknown (role, career stage, mandatory experience, remote
- *   hiring in Portugal). The vacancy cannot become a confirmed recommendation.
+ * - blocking: eligibility itself is unknown (role, career stage, mandatory experience, work model,
+ *   office district when required, remote hiring in Portugal). The vacancy cannot become a
+ *   confirmed recommendation.
  * - informational: salary, schedule, contract or final-year preference are not stated. They are
  *   shown as questions and lower coverage, but never remove an otherwise suitable junior role
  *   from the main dashboard.
@@ -59,6 +60,9 @@ export function evaluate(d: Details, p: Preferences, evidence?: CandidateMatchin
   const direct = evidence?.skills ?? [];
   const professional = evidence?.professionalSkills ?? [];
   const projects = evidence?.projectSkills ?? [];
+  // Preference-selected skills are interests, not evidence. With an approved profile they earn
+  // only a small fraction, below project evidence; without one they remain the only local signal.
+  const preferenceWeight = evidence ? 0.3 : 1;
   const skillFractions = d.skills.map((skill) =>
     professional.includes(skill)
       ? 1
@@ -67,10 +71,17 @@ export function evaluate(d: Details, p: Preferences, evidence?: CandidateMatchin
         : projects.includes(skill)
           ? 0.6
           : p.skills.includes(skill)
-            ? 1
+            ? preferenceWeight
             : 0,
   );
+  const evidencedSkills = d.skills.filter(
+    (skill) => professional.includes(skill) || direct.includes(skill) || projects.includes(skill),
+  );
+  const preferenceOnly = d.skills.filter(
+    (skill) => !evidencedSkills.includes(skill) && p.skills.includes(skill),
+  );
   const roleFraction = d.role === null ? null : Number(p.roles.includes(d.role));
+  const roleMismatch = d.role !== null && roleFraction === 0;
   const technicalObserved = (roleFraction === null ? 0 : 40) + (skillFractions.length ? 60 : 0);
   const technicalPoints =
     (roleFraction === null ? 0 : 40 * roleFraction) +
@@ -92,12 +103,11 @@ export function evaluate(d: Details, p: Preferences, evidence?: CandidateMatchin
     d.skills.length
       ? skillFractions.reduce<number>((sum, fraction) => sum + fraction, 0) / d.skills.length
       : null,
-    d.skills.filter((skill) =>
-      professional.includes(skill) || direct.includes(skill) || projects.includes(skill) || p.skills.includes(skill),
-    ).length +
+    evidencedSkills.length +
       ' de ' +
       d.skills.length +
-      ' competências com evidência',
+      ' competências com evidência' +
+      (preferenceOnly.length ? '; ' + preferenceOnly.length + ' apenas por preferência' : ''),
     'Identificar competências',
   );
   const senior = HARD_SENIORITIES.includes(d.seniority);
@@ -166,18 +176,21 @@ export function evaluate(d: Details, p: Preferences, evidence?: CandidateMatchin
   if (d.model === 'remote' && d.portugal === 'unknown') questions.push('Confirmar contratação em Portugal');
   if (['hybrid', 'on_site'].includes(d.model) && d.district && !p.districts.includes(d.district))
     exclusions.push('Distrito fora da área pretendida');
+  const locationConfirmed =
+    d.model !== 'unknown' &&
+    (d.model === 'remote' ? d.portugal === 'yes' : d.district !== null);
   assess(
     15,
-    d.model === 'unknown' || (d.model === 'remote' ? d.portugal !== 'yes' : !d.district)
-      ? null
-      : d.model === 'remote'
+    locationConfirmed
+      ? d.model === 'remote'
         ? 1
         : d.model === 'hybrid'
           ? 0.85
-          : 0.6,
+          : 0.6
+      : null,
     'Regime e localização',
     'Confirmar regime e localização',
-    d.model === 'remote' && d.portugal === 'unknown',
+    !locationConfirmed,
   );
 
   if (d.paid === 'no') exclusions.push('Trabalho não remunerado');
@@ -215,10 +228,12 @@ export function evaluate(d: Details, p: Preferences, evidence?: CandidateMatchin
           ? 'incomplete'
           : blocking
             ? 'review_required'
-            : score >= 85 && coverage >= 80
-              ? 'recommended'
-              : score >= 65
-                ? 'good_match'
-                : 'not_recommended';
+            : roleMismatch
+              ? 'not_recommended'
+              : score >= 85 && coverage >= 80
+                ? 'recommended'
+                : score >= 65
+                  ? 'good_match'
+                  : 'not_recommended';
   return { score, coverage, technicalRelevance, technicalCoverage, eligibility, status, reasons, questions, exclusions };
 }

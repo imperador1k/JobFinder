@@ -1,4 +1,4 @@
-﻿import { z } from 'zod';
+import { z } from 'zod';
 import { ROLES, TECHNOLOGIES } from './taxonomy.ts';
 import { profileSchema as legacyProfileSchema, type Profile as LegacyProfile } from './profile.ts';
 
@@ -264,7 +264,7 @@ export function deriveCandidateMatchingEvidence(profile: CandidateProfile): Cand
   const matchingSkills = profile.skills.filter((skill) => skill.includeInMatching ?? skill.includeInCv);
   const skills = unique(matchingSkills.flatMap((skill) => [...skill.tags]));
   const professionalSkills = unique(
-    profile.skills.filter((skill) => skill.professionalUse).flatMap((skill) => [...skill.tags]),
+    matchingSkills.filter((skill) => skill.professionalUse).flatMap((skill) => [...skill.tags]),
   );
   const projectSkills = unique(
     [

@@ -1,7 +1,7 @@
 import { Resume } from './Resume.tsx';
 import { Cv } from './Cv.tsx';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { filterOpportunities, isPromisingForMe, portals, publishedToday, type EvaluationFilter, type ExperienceFilter } from './search.ts';
+import { filterOpportunities, isPromisingForMe, matchGuidance, portals, publishedToday, type EvaluationFilter, type ExperienceFilter } from './search.ts';
 import { canAnalyse, defaults, ROLES, link, states, type Inbox, type Opportunity, type State } from '@jobfinder/shared';
 import { describeHealth, fetchHealth, type HealthView } from './health.ts';
 import { Profile, ImportLinks, Edit, experienceSummary, label } from './forms.tsx';
@@ -575,7 +575,8 @@ export function App() {
                 const d = o.details,
                   m = o.match,
                   exp = experienceSummary(d),
-                  analysis = o.analysis;
+                  analysis = o.analysis,
+                  guidance = matchGuidance(m);
                 return (
                   <section className="card" key={link(o)}>
                     <div className="top">
@@ -611,7 +612,8 @@ export function App() {
                     )}
                     {m.score !== null && (
                       <p>
-                        <b>{m.score}/100</b> de adequação observada · {m.coverage}% de critérios conhecidos
+                        <b>{m.score}/100</b> de adequação observada · {m.coverage}% de critérios conhecidos · não é
+                        probabilidade de contratação
                       </p>
                     )}
                     {m.technicalRelevance !== null && (
@@ -620,6 +622,7 @@ export function App() {
                         {eligibilityLabels[m.eligibility]}
                       </p>
                     )}
+                    {guidance.mismatchNote && <p className="warn">{guidance.mismatchNote}</p>}
                     {analysis ? (
                       <p>
                         <b>Descrição:</b> {analysisStatusLabels[analysis.status]}
@@ -635,18 +638,42 @@ export function App() {
                         <b>Descrição:</b> Não analisada
                       </p>
                     )}
-                    {m.exclusions.length > 0 && <p className="bad">{m.exclusions.join(' · ')}</p>}
+                    {m.exclusions.length > 0 && (
+                      <p className="bad" role="note">
+                        <b>Excluída:</b> {m.exclusions.join(' · ')}
+                      </p>
+                    )}
+                    {guidance.blockedConfirmation && m.questions.length > 0 && (
+                      <p className="pending">
+                        <b>Para confirmar:</b> {m.questions.join(' · ')}
+                      </p>
+                    )}
                     <details>
-                      <summary>Ver avaliação e pontos a confirmar</summary>
+                      <summary>Ver evidência, lacunas e critérios</summary>
                       <p>
                         Referência {o.id} · {m.coverage}% dos critérios avaliados
                       </p>
-                      {m.reasons.map((r) => (
-                        <p key={r}>{r}</p>
-                      ))}
-                      {m.questions.map((q) => (
-                        <p key={q}>– {q}</p>
-                      ))}
+                      {m.reasons.length > 0 && (
+                        <>
+                          <h4>Evidência e critérios avaliados</h4>
+                          <ul>
+                            {m.reasons.map((r) => (
+                              <li key={r}>{r}</li>
+                            ))}
+                          </ul>
+                        </>
+                      )}
+                      {m.questions.length > 0 && (
+                        <>
+                          <h4>{guidance.confirmHeading}</h4>
+                          {guidance.confirmNote && <p>{guidance.confirmNote}</p>}
+                          <ul>
+                            {m.questions.map((q) => (
+                              <li key={q}>{q}</li>
+                            ))}
+                          </ul>
+                        </>
+                      )}
                     </details>
                     <Cv
                       item={o}

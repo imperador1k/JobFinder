@@ -514,3 +514,25 @@ a svg {
 .cv-preview details summary { cursor: pointer; font-weight: 600; }
 .cv-preview label { display: grid; gap: 4px; font-size: 13px; }
 .cv-preview .row { display: grid; gap: 6px; border-bottom: 1px dashed #ddd; padding: 6px 0; }
+.card details h4 {
+  margin: 14px 0 4px;
+  color: #244941;
+  font-size: 13px;
+}
+.card details ul {
+  margin: 4px 0 10px;
+  padding-left: 18px;
+  font-size: 13px;
+}
+.card details li {
+  margin: 3px 0;
+}
+.warn {
+  color: #925419;
+}
+.pending {
+  color: #925419;
+  background: #fff8ea;
+  padding: 8px 12px;
+  border-radius: 10px;
+}

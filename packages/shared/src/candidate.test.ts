@@ -125,3 +125,21 @@ test('normalizes handles and full profile URLs safely', () => {
   expect(normalizeHandle('https://example.org/profile', 'github')).toBeUndefined();
   expect(normalizeHandle('', 'linkedin')).toBeUndefined();
 });
+
+test('excludes skills disabled for matching from professional evidence', () => {
+  const parsed = candidateProfileSchema.parse({
+    ...candidate,
+    skills: [
+      {
+        ...candidate.skills[0],
+        professionalUse: true,
+        includeInMatching: false,
+        includeInCv: true,
+        tags: ['LINUX'],
+      },
+    ],
+  });
+  const evidence = deriveCandidateMatchingEvidence(parsed);
+  expect(evidence.skills).not.toContain('LINUX');
+  expect(evidence.professionalSkills).not.toContain('LINUX');
+});
