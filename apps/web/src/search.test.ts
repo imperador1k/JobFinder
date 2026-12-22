@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { defaults, emptyDetails, type Opportunity } from '@jobfinder/shared';
 import {
+  feedbackAdjustment,
   filterOpportunities,
   matchGuidance,
   isPromisingForMe,
@@ -10,6 +11,7 @@ import {
   matchesRole,
   portals,
   publishedToday,
+  rankOpportunity,
   type OpportunityFilters,
 } from './search.ts';
 const item: Opportunity = {
@@ -260,6 +262,65 @@ test('experience filter combines with state, role, text search and closed jobs',
   expect(run({ evaluation: 'best', experience: 'within', query: 'linux backend' })).toEqual([preferredNew]);
   expect(run({ role: 'FRONTEND_DEVELOPMENT', query: 'react' })).toEqual([otherRole]);
   expect(run({ query: 'linux backend' })).toEqual([fiveNew, fiveClosed, preferredNew]);
+});
+
+test('feedback only breaks ties within status tiers and never resurrects excluded or unconfirmed jobs', () => {
+  expect(feedbackAdjustment(undefined)).toBe(0);
+  expect(feedbackAdjustment({ score: 100, reason: 'x' })).toBe(10);
+  expect(feedbackAdjustment({ score: -100, reason: 'x' })).toBe(-10);
+  expect(feedbackAdjustment({ score: 44, reason: 'x' })).toBe(4);
+
+  const withMatch = (
+    status: Opportunity['match']['status'],
+    match: Partial<Opportunity['match']> = {},
+    extra: Partial<Opportunity> = {},
+  ): Opportunity => ({
+    ...item,
+    details: { ...item.details, seniority: 'JUNIOR' },
+    match: { ...item.match, status, ...match },
+    ...extra,
+  });
+
+  const recommendedLow = withMatch('recommended', { score: 85 }, { feedback: { score: -100, reason: 'neg' } });
+  const goodHigh = withMatch('good_match', { score: 84 }, { feedback: { score: 100, reason: 'pos' } });
+  expect(rankOpportunity(recommendedLow, defaults)).toBeGreaterThan(rankOpportunity(goodHigh, defaults));
+
+  const excluded = withMatch(
+    'excluded',
+    { score: null, eligibility: 'excluded', exclusions: ['Trabalho não remunerado'] },
+    { feedback: { score: 100, reason: 'pos' } },
+  );
+  expect(rankOpportunity(excluded, defaults)).toBe(-100);
+  expect(rankOpportunity(excluded, defaults)).toBeLessThan(rankOpportunity(goodHigh, defaults));
+
+  const blocked = withMatch(
+    'review_required',
+    { eligibility: 'unknown', technicalRelevance: 80, questions: ['Confirmar regime e localização'] },
+    { feedback: { score: 100, reason: 'pos' } },
+  );
+  expect(rankOpportunity(blocked, defaults)).toBeLessThan(rankOpportunity(goodHigh, defaults));
+  expect(blocked.match.status).toBe('review_required');
+  expect(blocked.match.questions).toHaveLength(1);
+
+  const promisingMax = withMatch(
+    'review_required',
+    { eligibility: 'unknown', technicalRelevance: 100, questions: ['Confirmar regime'] },
+    { feedback: { score: 100, reason: 'pos' } },
+  );
+  const goodMin = withMatch('good_match', { score: 65 }, { feedback: { score: -100, reason: 'neg' } });
+  expect(rankOpportunity(promisingMax, defaults)).toBeLessThan(rankOpportunity(goodMin, defaults));
+  expect(rankOpportunity(promisingMax, defaults)).toBeGreaterThan(rankOpportunity(blocked, defaults));
+
+  const notRecommended = withMatch('not_recommended', { score: 95 });
+  expect(rankOpportunity(notRecommended, defaults)).toBe(
+    rankOpportunity({ ...notRecommended, feedback: { score: 100, reason: 'pos' } }, defaults),
+  );
+
+  const neutral = withMatch('good_match', { score: 70 });
+  const liked = withMatch('good_match', { score: 70 }, { feedback: { score: 60, reason: 'pos' } });
+  const disliked = withMatch('good_match', { score: 70 }, { feedback: { score: -60, reason: 'neg' } });
+  expect(rankOpportunity(liked, defaults)).toBeGreaterThan(rankOpportunity(neutral, defaults));
+  expect(rankOpportunity(neutral, defaults)).toBeGreaterThan(rankOpportunity(disliked, defaults));
 });
 
 test('match guidance highlights blocking gaps and mismatch without treating scores as probabilities', () => {

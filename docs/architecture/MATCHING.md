@@ -110,6 +110,14 @@ Excluded items keep `score: null`, retain reasons/questions/technical relevance,
 
 Junior-first ranking in the web app adds a small `juniorBoost` for internship/trainee/entry/graduate/associate/engineer I/level 1/junior. "Promising" cards are `review_required`, `eligibility=unknown`, no exclusions, preferred role and technical relevance >= 60.
 
+## Feedback signals (ordering only)
+
+`apps/server/src/modules/discovery/feedback.ts` derives a feedback signal on every read from the candidate's explicit decisions; no schema migration or stored data is added. Saved (weight 1) and applied (weight 2) decisions are positive examples; ignored (weight 1) is negative. Items with hard exclusions are never learned from or annotated. Traits are controlled role, skills, work-model and district codes; tie counts are neutral.
+
+The bounded similarity score (-100..100) combines role ±40, skills ±40 weighted by the fraction of vacancy skills, model ±10 and district ±5, and is surfaced only when |score| >= 15 with a fixed reason. It attaches only to undecided `new`, non-closed, non-excluded, non-incomplete items; `review_required` items may show the note while keeping their status and questions. `Inbox.feedback` contains only aggregate positive/negative counts and `active`.
+
+The dashboard's `rankOpportunity()` in `apps/web/src/search.ts` keeps strict status tiers and applies `feedbackAdjustment()` (clamped ±10, `round(score / 10)`) as a within-tier tie-breaker. `excluded` always ranks at -100 and `not_recommended` stays fixed. Feedback never changes `evaluate()` results, scores, coverage, statuses, `MATCH_VERSION` or the 40 acceptance scenarios.
+
 ## Acceptance tests
 
 `apps/server/src/modules/discovery/acceptance.test.ts` preserves 40 required scenarios:

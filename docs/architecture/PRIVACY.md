@@ -23,6 +23,7 @@ Never weaken these checks or expose the API/dev proxy beyond loopback/Tailscale.
 - Analysis extracts controlled hints and discards source text/responses.
 - Candidate profile v2 lives privately in `DATA_DIR/cv/profile.json`; optional photo in `DATA_DIR/cv/photo.jpg`; optional Groq key in `DATA_DIR/cv/.env.groq` (POSIX 0600).
 - Structured availability date ranges stay inside the private profile JSON; they are not rendered in CVs and are not sent to Groq. Matching ignores them.
+- Feedback signals are derived on every read from explicit item states; only bounded scores, fixed reasons and aggregate positive/negative counts are returned. No new personal data is stored and original vacancy content/personal fields never appear in feedback output.
 - Never commit `data/`, databases, CVs, photos, `.env`, real emails, credentials or private profile files.
 - Tests use synthetic/fictional data only.
 

@@ -210,3 +210,102 @@ Read `CURRENT_STATE.md`, `TASKS.md` and `NEXT_SESSION.md`. Start with M5-01 (edi
 ### Next session
 
 Read `CURRENT_STATE.md`, `TASKS.md` and `NEXT_SESSION.md`. Start with M5-02 (feedback signals without overriding hard exclusions). Do not touch production, commit, push or deploy without explicit authorisation.
+
+## 2026-12-21 - Session 5: M5-02 feedback signals without overriding exclusions
+
+### Starting point
+
+- Continued on branch `main` from commit `a2677d9 feat: add editable availability date ranges`.
+- Verified clean working tree, inspected discovery store/review/match, shared contracts, dashboard ranking/cards/sidebar/report and existing tests.
+- No commit, push, merge, deployment, production access or migration was performed.
+
+### Work completed
+
+- Extended `packages/shared/src/discovery.ts` with `FeedbackSignal { score, reason }`, `FeedbackSummary { positive, negative, active }`, optional `Opportunity.feedback` and `Inbox.feedback`.
+- Added `apps/server/src/modules/discovery/feedback.ts`:
+  - derives feedback on every read from explicit decisions (saved weight 1, applied weight 2 positive; ignored weight 1 negative), with no schema migration or new stored data;
+  - learns only controlled role/skills/model/district traits from non-hard-excluded items; ties stay neutral;
+  - computes a bounded -100..100 similarity score (role ±40, skills ±40 weighted by vacancy skill fraction, model ±10, district ±5) and surfaces it only at |score| >= 15 with a fixed ordering-only reason;
+  - annotates only undecided `new`, non-closed, non-excluded, non-incomplete items; `review_required` keeps its status/questions; excluded items are never examples or annotated; summary exposes only counts and `active`.
+- Integrated `applyFeedback()` in `store.ts` `inbox()` before returning items/review summary. Match objects, scores, exclusions, blocking gaps and `MATCH_VERSION` (3) are unchanged; the 40 acceptance scenarios are preserved.
+- Extracted client ranking into `apps/web/src/search.ts`:
+  - `feedbackAdjustment()` clamps to ±10 using `round(score / 10)`;
+  - `rankOpportunity()` uses strict status tiers so feedback only breaks ties within a tier; `excluded` remains -100 and `not_recommended` stays fixed.
+- Dashboard (`App.tsx`/`styles.css`): card positive/negative feedback note, sidebar notice and report summary explaining feedback only adjusts ordering and never overrides exclusions, gaps or scores.
+- Tests added:
+  - `apps/server/src/modules/discovery/feedback.test.ts` (3 tests): inactive without decisions; positive/negative derivation, excluded/decided/closed/incomplete/neutral targets not annotated, no mutation; ties neutral, applied outweighs ignored;
+  - `store.test.ts` (+1): saved/ignored state changes add signals without altering any match, blocked gaps, questions, exclusions or null scores;
+  - `search.test.ts` (+1): bounded adjustment, strict tier ordering, excluded always lowest, `not_recommended` fixed, feedback ordering within a tier.
+- Browser-validated with local Playwright + Chromium against temporary synthetic `DATA_DIR` (API 4310 + Vite 5173):
+  - 375x812, 390x844, 768x1024, 1440x900;
+  - document width matched viewport and no console or page errors;
+  - positive/negative card notes shown, excluded card had no feedback and stayed "Incompatível", blocked card kept "Informação por confirmar" with its ordering note;
+  - sidebar/report transparency text present and save-state interaction at 1440 updated feedback counts, removed the saved card's feedback note and kept the excluded card excluded.
+- Updated persistent docs: `CURRENT_STATE.md`, `TASKS.md`, `NEXT_SESSION.md`, `TEST_REPORT.md`, `KNOWN_ISSUES.md` (KI-12), `DECISIONS.md` (ADR-017), `MASTER_PLAN.md`, `MATCHING.md` and `PRIVACY.md`.
+
+### Verification
+
+- Targeted tests: 5 files, 67 passed (feedback, store, web search, acceptance, review).
+- `npm run build`: passed; 139 modules, JS 405.00 kB (122.02 kB gzip), CSS 7.49 kB (2.41 kB gzip), `postal-mime` chunk 85.65 kB (30.35 kB gzip).
+- Full `npm test -- --reporter=dot`: passed on final clean run; 47 files, 1809 passed, 3 skipped (~37.4 s). Two intermediate parallel runs hit known transient KI-01 failures (`logging.test.ts` timeout and `processes.test.ts` `ECONNREFUSED`; once `itjobs/client.test.ts` spacing assertion at 98.1 ms); each affected file passed in isolation and the final full run passed.
+- `git diff --check`: clean.
+
+### Decisions
+
+- Feedback signals are derived on every read, ordering/explanations only, with no migration or stored data (ADR-017).
+- Hard-excluded items are never examples or annotated; feedback cannot change match status, score, coverage, exclusions or unknown facts; `MATCH_VERSION` stays 3.
+
+### Open items
+
+- M9-03 broader browser/E2E flows (manual details, application state, CV) still to automate.
+- Optional milestones (M6-01 Telegram, M7-02 cover letter/checklist, M8-01 aggregate skill gaps) and Milestone 5 preference history remain not started.
+- M2 provider audit remains blocked on verified official documentation/permission.
+- Production diagnostics remain unverified until authorised deployment/migration.
+- Local old `data/jobfinder.db` remains untouched/unmigrated.
+
+### Next session
+
+Read `CURRENT_STATE.md`, `TASKS.md` and `NEXT_SESSION.md`. Milestone 1, M4 and M5-01/M5-02 are complete; start with M9-03 broader local browser/E2E coverage or an optional next milestone. Do not touch production, commit, push or deploy without explicit authorisation.
+
+## 2026-12-22 - Session 6: M9-03 reproducible local browser E2E
+
+### Starting point
+
+- Continued on branch `main` from commit `a2677d9 feat: add editable availability date ranges`; preserved uncommitted M5-02 changes.
+- Inspected built API static serving, manual details dialog/form labels, application state controls/tabs and CV panel endpoints/labels.
+- No commit, push, merge, deployment, production access or migration was performed.
+
+### Work completed
+
+- Added `scripts/e2e-local.mjs` and the root `test:e2e` npm script (`npm run build && node scripts/e2e-local.mjs`).
+  - Requires Node 24 and built artifacts, performs a loopback port preflight (default `127.0.0.1:4311`, override `E2E_PORT`), creates a temporary synthetic `DATA_DIR` with a synthetic profile v2 (fictional identity) and three synthetic Cloudflare opportunities, starts the local API serving the built web bundle (no Vite), drives headless Playwright Chromium (optional `CHROMIUM_PATH`), and stops the API/removes the temp directory afterwards.
+  - No real candidate data, `data/`, external provider requests or Groq usage.
+  - Manual details flow: completes an incomplete card through the dialog, checks "Alterações guardadas." notice, persisted details, `recommended` match status and reload persistence.
+  - Application state flow: new -> saved -> applied -> ignored, checking sidebar counts, API state and reload persistence across tabs.
+  - Local CV flow: deterministic local preview PDF iframe, per-vacancy summary edit, dirty/approval guard, preview update, approval download `CV-Cloudflare-202-v1.pdf`, archived metadata (`approved`, `local`, template 2), reload history and byte-identical saved-PDF re-download; asserts profile file bytes unchanged and the per-vacancy edit absent from API storage.
+  - Viewport checks at 375x812, 390x844, 768x1024 and 1440x900: document width equals viewport, manual dialog inside viewport, archived CV download available, no console/page errors.
+- Fixed script-only selector/timing issues during development; no product code or matching/privacy/access-control logic changed.
+- Updated persistent docs: `CURRENT_STATE.md`, `TASKS.md` (M9-03 done), `NEXT_SESSION.md`, `TEST_REPORT.md`, `KNOWN_ISSUES.md` (KI-01, KI-05), `DECISIONS.md` (ADR-018), `MASTER_PLAN.md`, `AGENTS.md` command table and `docs/architecture/OVERVIEW.md`.
+
+### Verification
+
+- `npm run build`: passed; 139 modules, JS 405.00 kB (122.02 kB gzip), CSS 7.49 kB (2.41 kB gzip), `postal-mime` chunk 85.65 kB (30.35 kB gzip).
+- `npm run test:e2e`: passed end-to-end, including CV PDF generation in local Chromium and all four viewports.
+- Full `npm test -- --reporter=dot`: passed cleanly; 47 files, 1809 passed, 3 skipped, ~47.0 s.
+- `git diff --check`: clean.
+
+### Decisions
+
+- Add a reproducible synthetic-data local browser E2E harness as ADR-018: build, serve the built web bundle from the local API, temporary synthetic `DATA_DIR`, Playwright/Chromium, unique synthetic login/origin, loopback port 4311 by default with `E2E_PORT` override, no network providers or Groq.
+
+### Open items
+
+- Optional milestones (M6-01 Telegram, M7-02 cover letter/checklist, M8-01 aggregate skill gaps) and Milestone 5 preference history remain not started.
+- M2 provider audit remains blocked on verified official documentation/permission.
+- Production diagnostics remain unverified until authorised deployment/migration.
+- Local old `data/jobfinder.db` remains untouched/unmigrated.
+- Browser E2E covers main flows only; extend it when UI flows change.
+
+### Next session
+
+Read `CURRENT_STATE.md`, `TASKS.md` and `NEXT_SESSION.md`. Milestone 1, M4, M5-01/M5-02 and M9-03 are complete; next choose an optional milestone (M6-01/M7-02/M8-01), Milestone 5 preference history, or the M2-01 provider audit if verified official sources are available. Do not touch production, commit, push or deploy without explicit authorisation.

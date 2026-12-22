@@ -23,6 +23,7 @@ import { evaluate } from './match.ts';
 import { fetchBoard, type Lead } from './boards.ts';
 import { analysisSummary, enqueueAnalysis } from './analysis-queue.ts';
 import { isStaleAnalysis, summarizeReview } from './review.ts';
+import { applyFeedback } from './feedback.ts';
 
 export const keyOf = ({ source, id }: Reference) => source + ':' + id;
 const config = (db: Database) => db.orm.select().from(settings).get();
@@ -94,7 +95,7 @@ export function inbox(db: Database, candidate?: CandidateProfile, now = Date.now
     versions.push(metadata);
     history.set(key, versions);
   }
-  const items = db.orm
+  const baseItems = db.orm
     .select()
     .from(opportunities)
     .all()
@@ -136,12 +137,14 @@ export function inbox(db: Database, candidate?: CandidateProfile, now = Date.now
       };
     });
   const analysis = analysisSummary(db);
+  const { items, summary: feedback } = applyFeedback(baseItems);
   return {
     preferences: p,
     items,
     report: cfg?.report ? reportSchema.parse(JSON.parse(cfg.report)) : null,
     analysis,
     review: summarizeReview(items, p, analysis, now),
+    feedback,
     nextDiscoveryAt: p.daily ? nextDailyAt(now, p.dailyTime ?? '07:00') : null,
   };
 }

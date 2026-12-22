@@ -540,6 +540,15 @@ a svg {
 .warn {
   color: #925419;
 }
+.feedbackPositive {
+  color: #075542;
+}
+.feedbackNegative {
+  color: #925419;
+}
+.feedbackInfo {
+  color: #405c55;
+}
 .pending {
   color: #925419;
   background: #fff8ea;

@@ -258,6 +258,16 @@ export type Match = {
   questions: string[];
   exclusions: string[];
 };
+export type FeedbackSignal = {
+  /** Bounded similarity signal (-100..100); ordering and explanation only. */
+  score: number;
+  reason: string;
+};
+export type FeedbackSummary = {
+  positive: number;
+  negative: number;
+  active: boolean;
+};
 export type CvVersion = {
   id: number;
   created: number;
@@ -274,6 +284,8 @@ export type Opportunity = Reference & {
   details: Details;
   state: State;
   match: Match;
+  /** Present only on undecided new items when own decisions provide an ordering hint. */
+  feedback?: FeedbackSignal;
   added: number;
   published: number | null;
   verifiedAt?: number | null;
@@ -340,6 +352,7 @@ export type Inbox = {
   report: Report | null;
   analysis: AnalysisSummary;
   review: ReviewSummary;
+  feedback: FeedbackSummary;
   nextDiscoveryAt: number | null;
 };
 

@@ -2,6 +2,7 @@ import {
   isPromisingForMe,
   publishedToday,
   requiredExperience,
+  type FeedbackSignal,
   type Opportunity,
   type Preferences,
 } from '@jobfinder/shared';
@@ -182,6 +183,34 @@ export function matchGuidance(match: Opportunity['match']): MatchGuidance {
         ? 'A pontuação reflete adequação observada, mas a vaga não é recomendada por estar fora das preferências atuais.'
         : null,
   };
+}
+
+const juniorStages = ['INTERNSHIP', 'TRAINEE', 'ENTRY_LEVEL', 'GRADUATE', 'ASSOCIATE', 'ENGINEER_I', 'LEVEL_1', 'JUNIOR'];
+const juniorBoost = (seniority: Opportunity['details']['seniority']) =>
+  juniorStages.includes(seniority) ? 5 : 0;
+
+/** Bounded tie-breaker: feedback can move items inside a status tier only, never across tiers. */
+export function feedbackAdjustment(signal?: FeedbackSignal | null): number {
+  if (!signal) return 0;
+  return Math.max(-10, Math.min(10, Math.round(signal.score / 10)));
+}
+
+/**
+ * Dashboard ordering: status tier first, then score/technical relevance and junior boost inside the tier,
+ * with feedback as a bounded (±10) tie-breaker that can never cross into another tier.
+ */
+export function rankOpportunity(o: Opportunity, preferences: Preferences): number {
+  const boost = juniorBoost(o.details.seniority);
+  const adjustment = feedbackAdjustment(o.feedback);
+  const tier = (level: number, within = 0) => level * 1000 + Math.max(0, within) + boost + adjustment;
+  if (o.match.status === 'excluded') return -100;
+  if (o.match.status === 'not_recommended') return 1000;
+  if (o.match.status === 'incomplete') return tier(2);
+  if (isPromisingForMe(o, preferences)) return tier(5, (o.match.technicalRelevance ?? 60) - 60);
+  if (o.match.status === 'stretch') return tier(4);
+  if (o.match.status === 'review_required') return tier(3);
+  if (o.match.status === 'good_match') return tier(6, (o.match.score ?? 65) - 65);
+  return tier(7, (o.match.score ?? 85) - 85);
 }
 
 export function filterOpportunities(

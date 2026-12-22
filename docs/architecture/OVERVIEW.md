@@ -11,7 +11,7 @@ JobFinder is a private, local-first career assistant for early-career IT roles i
 | `apps/server` | Fastify API, worker, CLI entry points, SQLite/Drizzle database, discovery adapters, fact extraction, matching, analysis queue, CV generation and backups. |
 | `apps/web` | React + Vite dashboard, filters, profile editor, link/alert import, CV history and evaluation views. |
 | `packages/shared` | Zod schemas and shared domain types: candidate profile v2, discovery details, preferences, matching contracts, taxonomy. |
-| `scripts` | Local start/dev orchestration (`start.mjs`, `dev.mjs`). |
+| `scripts` | Local start/dev orchestration (`start.mjs`, `dev.mjs`) and synthetic-data local browser E2E (`e2e-local.mjs`). |
 | `templates` | Example profile and CV assets. |
 | `deploy` | Backup systemd templates (not installed). |
 | `docs` | Architecture, provider notes, design history and persistent development docs. |

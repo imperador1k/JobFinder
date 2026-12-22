@@ -1,7 +1,7 @@
 import { Resume } from './Resume.tsx';
 import { Cv } from './Cv.tsx';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { filterOpportunities, isPromisingForMe, matchGuidance, portals, type EvaluationFilter, type ExperienceFilter } from './search.ts';
+import { filterOpportunities, matchGuidance, portals, rankOpportunity, type EvaluationFilter, type ExperienceFilter } from './search.ts';
 import { canAnalyse, defaults, ROLES, link, states, type Inbox, type Opportunity, type State } from '@jobfinder/shared';
 import { describeHealth, fetchHealth, type HealthView } from './health.ts';
 import { Profile, ImportLinks, Edit, experienceSummary, label } from './forms.tsx';
@@ -258,25 +258,6 @@ export function App() {
   const all = box?.items ?? [];
   const ref = (o: Opportunity) => ({ source: o.source, id: o.id });
   const change = (o: Opportunity, state: State) => act('/item', 'PATCH', { ref: ref(o), state });
-  const juniorStages = ['INTERNSHIP', 'TRAINEE', 'ENTRY_LEVEL', 'GRADUATE', 'ASSOCIATE', 'ENGINEER_I', 'LEVEL_1', 'JUNIOR'];
-  const juniorBoost = (seniority: Opportunity['details']['seniority']) => (juniorStages.includes(seniority) ? 5 : 0);
-  const rank = (o: Opportunity) => {
-    const d = o.details;
-    if (o.match.status === 'excluded') return -100;
-    if (o.match.status === 'recommended') return 200 + (o.match.score ?? 0) + juniorBoost(d.seniority);
-    if (o.match.status === 'good_match') return 150 + (o.match.score ?? 0) + juniorBoost(d.seniority);
-    if (isPromisingForMe(o, preferences)) return 110 + (o.match.technicalRelevance ?? 0) + juniorBoost(d.seniority);
-    if (o.match.status === 'stretch') return 125;
-    if (o.match.status === 'review_required') return 100;
-    if (o.match.status === 'incomplete') return 50;
-    if (o.match.status === 'not_recommended') return 10;
-    if (o.match.score !== null) return 100 + o.match.score;
-    return (
-      (d.role && box?.preferences.roles.includes(d.role) ? 10 : 0) +
-      (['ENTRY_LEVEL', 'JUNIOR', 'INTERNSHIP', 'TRAINEE'].includes(d.seniority) ? 15 : 0) +
-      (d.district && box?.preferences.districts.includes(d.district) ? 4 : 0)
-    );
-  };
   const preferences = box?.preferences ?? defaults;
   const sources = portals(role, preferences);
   const now = Date.now();
@@ -286,7 +267,11 @@ export function App() {
     preferences,
     label,
     now,
-  ).sort((a, b) => rank(b) - rank(a) || (b.published ?? b.added) - (a.published ?? a.added));
+  ).sort(
+    (a, b) =>
+      rankOpportunity(b, preferences) - rankOpportunity(a, preferences) ||
+      (b.published ?? b.added) - (a.published ?? a.added),
+  );
   const report = box?.report;
   return (
     <main>
@@ -394,6 +379,12 @@ export function App() {
                 «Reanalisar incompletas ou desatualizadas» para atualizar.
               </p>
             )}
+            {box?.feedback.active && (
+              <p className="feedbackInfo">
+                Feedback: {box.feedback.positive} guardadas/candidaturas · {box.feedback.negative} ignoradas — ajusta
+                só a ordem das vagas novas; nunca altera exclusões nem pontuações.
+              </p>
+            )}
             <p>
               {box?.preferences.daily
                 ? `Próxima pesquisa · ${box.nextDiscoveryAt ? date(box.nextDiscoveryAt) + ' às ' + new Date(box.nextDiscoveryAt).toLocaleTimeString('pt-PT', { timeZone: 'Europe/Lisbon', hour: '2-digit', minute: '2-digit' }) : box.preferences.dailyTime ?? '07:00'} · Lisboa`
@@ -438,6 +429,11 @@ export function App() {
                 <p>
                   Falhadas: {box?.review.failedAnalyses ?? 0} · Indisponíveis: {box?.review.unavailableAnalyses ?? 0} ·{' '}
                   Confirmação manual: {box?.review.manualReview ?? 0}
+                </p>
+                <p>
+                  Feedback: {box?.feedback.positive ?? 0} guardadas/candidaturas · {box?.feedback.negative ?? 0}{' '}
+                  ignoradas — guardar, candidatar ou ignorar vagas ajusta só a ordem das novas vagas; nunca altera
+                  exclusões, lacunas ou pontuações.
                 </p>
                 <h3>Última pesquisa</h3>
                 <p>Recebidas: {report?.received ?? 0} · Novas: {report?.added ?? 0} · Já existentes: {report?.existing ?? 0}</p>
@@ -652,6 +648,11 @@ export function App() {
                       </p>
                     )}
                     {guidance.mismatchNote && <p className="warn">{guidance.mismatchNote}</p>}
+                    {o.feedback && (
+                      <p className={o.feedback.score > 0 ? 'feedbackPositive' : 'feedbackNegative'}>
+                        <b>Feedback:</b> {o.feedback.reason}
+                      </p>
+                    )}
                     {analysis ? (
                       <p>
                         <b>Descrição:</b> {analysisStatusLabels[analysis.status]}

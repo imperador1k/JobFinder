@@ -55,7 +55,7 @@ Stable IDs are used across sessions. Status values: `done`, `in_progress`, `next
 | ID | Task | Status | Notes |
 |---|---|---|---|
 | M5-01 | Editable availability by date range | done | Optional additive `personal.availabilityRanges` in profile v2 JSON (no SQLite migration); shared validation (real dates, non-overlap, max 24); profile editor section; 4 new tests; matching/exclusions invariant; browser-validated 375/390/768/1440. |
-| M5-02 | Feedback signals without overriding hard exclusions | next | Ordering/explanations only; never override hard exclusions, blocking gaps or unknown facts. |
+| M5-02 | Feedback signals without overriding hard exclusions | done | Derived on read in `feedback.ts` (no migration): saved/applied positive, ignored negative, excluded never learned/annotated; bounded -100..100 similarity, threshold 15; applied only to undecided non-closed non-excluded non-incomplete new items; `rankOpportunity()` keeps strict tiers with ±10 feedback tie-breaker, excluded -100 and `not_recommended` fixed; card/sidebar/report transparency; 3 new tests + store integration; browser-validated 375/390/768/1440. |
 
 ## Milestone 6 — Notifications
 
@@ -80,7 +80,7 @@ Stable IDs are used across sessions. Status values: `done`, `in_progress`, `next
 
 | ID | Task | Status | Notes |
 |---|---|---|---|
-| M9-01 | Full suite at milestone | done | Latest: 46 files, 1804 passed, 3 skipped (session 4). |
+| M9-01 | Full suite at milestone | done | Latest: 47 files, 1809 passed, 3 skipped (session 6). |
 | M9-02 | Migration and backup/restore tests on synthetic DB | done | Existing tests pass; re-run after schema changes. |
-| M9-03 | Broader browser/E2E validation | in_progress | Dashboard layout and profile availability editor validated; manual details/application/CV flows still to automate. |
+| M9-03 | Broader browser/E2E validation | done | Reproducible `npm run test:e2e` (`scripts/e2e-local.mjs`) covers manual conditions, application state, local CV preview/edit/approve/download/history and 375/390/768/1440 px layout with temporary synthetic data; no console/page errors. Dashboard/feedback/availability browser checks recorded in sessions 4-5. |
 | M9-04 | Authorised deployment | blocked | Requires explicit user authorisation; no deployment performed. |

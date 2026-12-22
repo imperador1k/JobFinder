@@ -1,15 +1,15 @@
 # Test report
 
-Latest verification: 2026-12-21 (session 4). Environment: Windows, Node.js 24.24.0 from `%LOCALAPPDATA%\JobFinder\node-v24.24.0-win-x64`, TypeScript 7.0.2, Vitest 5.1.2, Vite 8.4.2.
+Latest verification: 2026-12-22 (session 6). Environment: Windows, Node.js 24.24.0 from `%LOCALAPPDATA%\JobFinder\node-v24.24.0-win-x64`, TypeScript 7.0.2, Vitest 5.1.2, Vite 8.4.2, Playwright Chromium.
 
 ## Latest result
 
 | Check | Command | Result |
 |---|---|---|
-| Type-check + production build | `npm run build` | Passed. 139 modules transformed. `index-*.js` 404.45 kB (121.83 kB gzip), CSS 7.40 kB (2.37 kB gzip), `postal-mime` chunk 85.65 kB (30.35 kB gzip). |
-| Full test suite | `npm test -- --reporter=dot` | Passed. 46 files, 1804 passed, 3 skipped. Duration ~44.7 s. |
-| Availability/profile targeted tests | `npx vitest run packages/shared/src/candidate.test.ts apps/server/src/http/profile.test.ts apps/server/src/modules/discovery/store.test.ts --reporter=verbose` | Passed. 3 files, 18 passed (4 new tests). |
-| Profile availability browser validation | Local Playwright + Chromium against temporary synthetic `DATA_DIR` at 375/390/768/1440 px | Passed. Dialog within viewport, document width matched viewport, no console/page errors; availability section, privacy hint, today status and fields present; overlap validation shown and second range saved/persisted while `personal.availability` remained intact. Mobile nav horizontal scroll intentional. |
+| Type-check + production build | `npm run build` | Passed. 139 modules transformed. `index-*.js` 405.00 kB (122.02 kB gzip), CSS 7.49 kB (2.41 kB gzip), `postal-mime` chunk 85.65 kB (30.35 kB gzip). |
+| Full test suite | `npm test -- --reporter=dot` | Passed cleanly. 47 files, 1809 passed, 3 skipped. Duration ~47.0 s. |
+| Local browser E2E | `npm run test:e2e` | Passed. Built bundle served by local API on 127.0.0.1:4311 with temporary synthetic `DATA_DIR`. Manual details (incomplete -> recommended, persisted after reload), application state new -> saved -> applied -> ignored with tab counts/persistence, deterministic local CV preview/edit/update/approve (`CV-Cloudflare-202-v1.pdf`) and history re-download byte-identical; profile bytes unchanged and per-vacancy edit absent from API storage; 375/390/768/1440 px document width matched viewport, dialog inside viewport, no console/page errors. |
+| Feedback browser validation (session 5) | Local Playwright + Chromium against temporary synthetic `DATA_DIR` at 375/390/768/1440 px | Passed. Document width matched viewport at every size, no console/page errors; positive/negative feedback notes rendered, excluded card had no feedback and stayed "Incompatível", blocked card kept its status tag, sidebar/report transparency present; saving a synthetic card updated counts and removed its feedback note while exclusions stayed excluded. |
 | Whitespace check | `git diff --check` | Clean. |
 
 ## Acceptance coverage
@@ -35,6 +35,17 @@ Additional acceptance coverage added in session 4:
 - `profile.test.ts` (+2 tests): an existing profile JSON file without ranges reads unchanged and gains ranges on save without losing fields; invalid/overlapping ranges return 400 without echoing private notes in responses or logs.
 - `store.test.ts` (+1 test, 7 total): availability date ranges leave matches, scores, review summary and hard exclusions unchanged.
 
+Additional acceptance coverage added in session 5:
+
+- `feedback.test.ts` (3 tests): no signals without explicit decisions; saved/applied create positive similarity and ignored negative similarity without annotating decided, excluded, closed, incomplete or neutral items and without mutating input; ties stay neutral and applied outweighs ignored.
+- `store.test.ts` (+1 test): saved/ignored decisions add feedback signals without changing any match object, blocked gaps keep questions and status, hard-excluded items stay excluded with null score and no feedback.
+- `search.test.ts` (+1 test): `feedbackAdjustment()` is bounded to ±10; feedback cannot cross status tiers (recommended > good_match > promising > review_required), excluded is always -100 regardless of signal, `review_required` keeps blocking questions, and `not_recommended` stays fixed.
+
+Additional acceptance coverage added in session 6:
+
+- `scripts/e2e-local.mjs` (run with `npm run test:e2e`) adds repeatable browser coverage without touching Vitest acceptance fixtures: synthetic temporary SQLite + synthetic profile v2 + three synthetic Cloudflare opportunities, built web served by the local API, unique synthetic login/origin, port preflight (`E2E_PORT`, default 4311), optional `CHROMIUM_PATH`, and cleanup of API and temp directory.
+- Covers manual details dialog persistence and status recomputation, application state tabs/persistence across reload, local CV draft/edit/update/approve/archive/history/download with byte-level PDF checks and privacy/profile-immutability assertions, plus 375/390/768/1440 px layout and console/page-error checks.
+
 ## Baseline note
 
 An earlier baseline run before v3 changes had 2 flaky failures under parallel load (`logging.test.ts` timeout and `processes.test.ts` ECONNREFUSED). Both passed in isolation (51 passed, 3 skipped). The latest full run passed cleanly. See `KNOWN_ISSUES.md` KI-01.
@@ -43,4 +54,8 @@ An earlier baseline run before v3 changes had 2 flaky failures under parallel lo
 
 - Production diagnosis or migration (no production access).
 - Live provider network checks (keep tests offline and deterministic).
-- Broader browser E2E flows (manual details, application state, CV generation); profile availability editing was browser-validated in session 4.
+- Browser flows outside the covered dashboard/feedback/availability/manual/application/CV set (for example full filters, alert import and every settings view).
+
+## Transient runs in session 5
+
+Two intermediate parallel full-suite runs hit known timing/process flakes: `logging.test.ts` timed out at 5000 ms and `processes.test.ts` hit `ECONNREFUSED`; another hit the 100 ms spacing assertion in `apps/server/src/modules/sources/itjobs/client.test.ts` (98.096 ms). Each affected file passed in isolation (`logging` + `processes`: 51 passed, 3 skipped; `itjobs/client`: 45 passed) and the final full suite run passed cleanly. No tests were skipped, removed or weakened; see `KNOWN_ISSUES.md` KI-01.

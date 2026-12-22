@@ -45,6 +45,7 @@ $env:Path = "$env:LOCALAPPDATA\JobFinder\node-v24.24.0-win-x64;$env:Path"
 | `npm test` | Compile and run the full Vitest suite |
 | `npm run build` | Type-check and build the production web bundle |
 | `npm run check` | Build and run all tests |
+| `npm run test:e2e` | Build and run local synthetic-data browser E2E (manual details, application state, CV, 4 viewports); needs local Chromium and a free port (default 4311, `E2E_PORT` override) |
 | `npm run db:migrate` | Apply migrations (stop API/worker first) |
 | `npm run jobs:diagnose` | Read-only privacy-safe diagnosis; supports `-- --json` |
 | `npm run db:backup` | Create and verify a SQLite backup |

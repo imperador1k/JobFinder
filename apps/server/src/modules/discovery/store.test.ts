@@ -280,6 +280,61 @@ test('a failing provider is isolated and retried without advancing its rate limi
   ]);
 });
 
+test('feedback signals never change matches, blocked gaps or hard exclusions', () => {
+  const savedLead = { ...lead, id: '111' };
+  const similarNew = { ...lead, id: '112' };
+  const ignoredDetails: Details = {
+    ...ideal,
+    role: 'FRONTEND_DEVELOPMENT',
+    skills: ['REACT'],
+  };
+  const ignoredLead = { ...lead, id: '113', details: ignoredDetails };
+  const similarIgnored = { ...lead, id: '116', details: ignoredDetails };
+  const excludedLead = { ...lead, id: '114', details: { ...ideal, paid: 'no' as const } };
+  const blockedLead = { ...lead, id: '115', details: { ...ideal, model: 'unknown' as const } };
+  writeTransaction(db, () =>
+    insert(db, [savedLead, similarNew, ignoredLead, excludedLead, blockedLead, similarIgnored], 1_000),
+  );
+
+  const baseline = inbox(db, undefined, 2_000);
+  const baselineMatches = new Map(baseline.items.map((item) => [item.id, item.match]));
+  expect(baseline.feedback).toEqual({ positive: 0, negative: 0, active: false });
+
+  db.orm
+    .update(opportunities)
+    .set({ state: 'saved' })
+    .where(eq(opportunities.key, 'Cloudflare:111'))
+    .run();
+  db.orm
+    .update(opportunities)
+    .set({ state: 'ignored' })
+    .where(eq(opportunities.key, 'Cloudflare:113'))
+    .run();
+  const after = inbox(db, undefined, 2_000);
+
+  expect(after.feedback).toEqual({ positive: 1, negative: 1, active: true });
+  const positive = after.items.find((item) => item.id === '112');
+  expect(positive?.feedback?.score).toBeGreaterThan(0);
+  expect(positive?.feedback?.reason).toContain('guardaste');
+  const negative = after.items.find((item) => item.id === '116');
+  expect(negative?.feedback?.score).toBeLessThan(0);
+  expect(negative?.feedback?.reason).toContain('ignoraste');
+
+  for (const item of after.items) {
+    expect(item.match).toEqual(baselineMatches.get(item.id));
+  }
+  expect(after.items.find((item) => item.id === '111')?.feedback).toBeUndefined();
+  expect(after.items.find((item) => item.id === '113')?.feedback).toBeUndefined();
+
+  const excluded = after.items.find((item) => item.id === '114');
+  expect(excluded?.feedback).toBeUndefined();
+  expect(excluded?.match).toMatchObject({ status: 'excluded', eligibility: 'excluded', score: null });
+
+  const blocked = after.items.find((item) => item.id === '115');
+  expect(blocked?.match).toMatchObject({ status: 'review_required', eligibility: 'unknown' });
+  expect(blocked?.match.questions.length).toBeGreaterThan(0);
+});
+
 test('repeated imports deduplicate, preserve manual work, reopen closed listings and keep reposts separate', async () => {
   const signal = new AbortController().signal;
   const longerUrl = 'https://jobs.smartrecruiters.com/Devoteam/401-junior-linux-engineer';
