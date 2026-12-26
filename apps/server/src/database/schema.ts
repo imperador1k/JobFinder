@@ -1,5 +1,5 @@
 import { type SQL, sql } from 'drizzle-orm';
-import { type AnySQLiteColumn, blob, check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { type AnySQLiteColumn, blob, check, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import type { JobFacts } from '../modules/facts/facts.ts';
 import {
   COMPLETENESS, CONTRACTS, CURRENCIES, EMPLOYMENT_TYPES, type Location, SALARY_PERIODS, SALARY_TAXES, SOURCES,
@@ -137,6 +137,8 @@ export const opportunities = sqliteTable('opportunities', {
   closedAt: integer('closed_at'),
   jobicyUrl: text('jobicy_url'),
   applicationUrl: text('application_url'),
+  /** Provider-confirmed expiry timestamp in milliseconds, when published. */
+  expiresAt: integer('expires_at'),
 }, t => [
   check('opportunity_details', sql`json_valid(${t.details}) AND json_type(${t.details}) = 'object'`),
   check('opportunity_state', sql`${t.state} IN ('new','saved','applied','ignored')`),
@@ -150,7 +152,73 @@ export const discoverySettings = sqliteTable('discovery_settings', {
   jobicyChecked: integer('jobicy_checked'),
   remotiveChecked: integer('remotive_checked'),
   dailyCompletedAt: integer('daily_completed_at'),
+  himalayasChecked: integer('himalayas_checked'),
 }, t => [check('single_profile', sql`${t.id} = 1`)]);
+
+/** Explicit saved preference snapshots. Only controlled codes and numbers are stored. */
+export const preferenceHistory = sqliteTable(
+  'preference_history',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    savedAt: integer('saved_at').notNull(),
+    preferences: text('preferences').notNull(),
+  },
+  (table) => [
+    index('preference_history_saved_at').on(table.savedAt, table.id),
+    check(
+      'preference_history_preferences',
+      sql`json_valid(${table.preferences}) AND json_type(${table.preferences}) = 'object'`,
+    ),
+  ],
+);
+
+/** Explicit application state transitions. Controlled state codes and timestamps only. */
+export const applicationStateHistory = sqliteTable(
+  'application_state_history',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    opportunityKey: text('opportunity_key')
+      .notNull()
+      .references(() => opportunities.key, { onDelete: 'cascade' }),
+    state: text('state', { enum: ['new', 'saved', 'applied', 'ignored'] }).notNull(),
+    changedAt: integer('changed_at').notNull(),
+  },
+  (table) => [
+    index('application_state_history_opportunity').on(table.opportunityKey, table.changedAt, table.id),
+    check('application_state_history_state', sql`${table.state} IN ('new','saved','applied','ignored')`),
+  ],
+);
+
+/** Explicit manual checklist ticks per vacancy. Controlled item codes and timestamps only. */
+export const applicationChecklist = sqliteTable(
+  'application_checklist',
+  {
+    opportunityKey: text('opportunity_key')
+      .notNull()
+      .references(() => opportunities.key, { onDelete: 'cascade' }),
+    item: text('item', { enum: ['listing_reviewed', 'documents_ready'] }).notNull(),
+    checkedAt: integer('checked_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.opportunityKey, table.item] }),
+    check('application_checklist_item', sql`${table.item} IN ('listing_reviewed','documents_ready')`),
+  ],
+);
+
+/** Singleton timestamps and counters for optional Telegram notifications. No secrets or profile data. */
+export const telegramState = sqliteTable(
+  'telegram_state',
+  {
+    id: integer('id').primaryKey(),
+    lastSentAt: integer('last_sent_at'),
+    lastAttemptAt: integer('last_attempt_at'),
+    attempts: integer('attempts').notNull().default(0),
+  },
+  (table) => [
+    check('telegram_state_singleton', sql`${table.id} = 1`),
+    check('telegram_state_attempts', sql`${table.attempts} >= 0`),
+  ],
+);
 
 export const opportunityAnalyses = sqliteTable(
   'opportunity_analyses',

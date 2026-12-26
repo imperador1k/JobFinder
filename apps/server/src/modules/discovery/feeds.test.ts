@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
-import { link } from '@jobfinder/shared';
-import { ashbyJobs, greenhouseJobs, jobicy, remotive } from './feeds.ts';
+import { canAnalyse, link, referenceSchema } from '@jobfinder/shared';
+import { ashbyJobs, greenhouseJobs, himalayas, jobicy, readHimalayasPage, remotive } from './feeds.ts';
 
 const row = {
   id: 123,
@@ -129,4 +129,151 @@ test('Remotive imports only Portugal-compatible remote roles and retains attribu
     },
   });
   expect(link(lead!)).toBe(lead!.applicationUrl);
+});
+
+const himalayasNow = Date.parse('2026-12-10T08:00:00Z');
+const himalayasApplicationLink =
+  'https://himalayas.app/companies/acme/jobs/junior-linux-engineer?utm_source=api';
+const himalayasRow = {
+  title: 'Junior Linux Engineer',
+  companySlug: 'acme',
+  employmentType: 'Full Time',
+  seniority: ['Entry-level'],
+  locationRestrictions: [],
+  pubDate: Math.floor(Date.parse('2026-12-01T00:00:00Z') / 1000),
+  expiryDate: Math.floor(Date.parse('2026-12-20T00:00:00Z') / 1000),
+  applicationLink: himalayasApplicationLink,
+  guid: 'https://himalayas.app/companies/acme/jobs/junior-linux-engineer',
+};
+const himalayasPage = (
+  overrides: Record<string, unknown> = {},
+  jobs: unknown[] = [{ ...himalayasRow, ...overrides }],
+) => ({
+  updatedAt: himalayasRow.pubDate,
+  offset: 0,
+  limit: 20,
+  totalCount: jobs.length,
+  jobs,
+});
+
+test('Himalayas keeps controlled facts and API application links, discarding raw provider text', () => {
+  const marker = 'private-marker@example.org';
+  const [lead] = himalayas(
+    himalayasPage(
+      {},
+      [
+        {
+          ...himalayasRow,
+          title: 'Junior Linux Engineer ' + marker,
+          excerpt: 'excerpt ' + marker,
+          companyName: 'Acme ' + marker,
+          companyLogo: 'https://example.com/' + marker,
+          description: '<p>' + marker + '</p>',
+          categories: [marker],
+          parentCategories: [marker],
+          currency: 'USD',
+          salaryPeriod: 'annual',
+          minSalary: 1,
+          maxSalary: 2,
+          timezoneRestrictions: [0],
+        },
+      ],
+    ),
+    himalayasNow,
+  );
+  expect(lead).toMatchObject({
+    source: 'Himalayas',
+    id: 'acme/junior-linux-engineer',
+    applicationUrl: himalayasApplicationLink,
+    details: {
+      role: 'LINUX_ADMINISTRATION',
+      seniority: 'JUNIOR',
+      model: 'remote',
+      portugal: 'yes',
+      workload: 'full_time',
+    },
+    published: himalayasRow.pubDate * 1000,
+    expiresAt: himalayasRow.expiryDate * 1000,
+  });
+  expect(link(lead!)).toBe(himalayasApplicationLink);
+  expect(canAnalyse('Himalayas')).toBe(false);
+  expect(JSON.stringify(lead)).not.toContain(marker);
+  expect(JSON.stringify(lead)).not.toContain('example.org');
+});
+
+test('Himalayas filters ineligible or expired jobs and validates official job URLs', () => {
+  expect(himalayas(himalayasPage({ locationRestrictions: ['United States'] }), himalayasNow)).toEqual([]);
+  expect(himalayas(himalayasPage({ locationRestrictions: ['Portugal'] }), himalayasNow)).toHaveLength(1);
+  expect(
+    himalayas(himalayasPage({ expiryDate: Math.floor(himalayasNow / 1000) }), himalayasNow),
+  ).toEqual([]);
+  expect(
+    himalayas(
+      himalayasPage({
+        applicationLink: himalayasApplicationLink.replace('utm_source=api', 'utm_source=other'),
+      }),
+      himalayasNow,
+    ),
+  ).toEqual([]);
+  expect(
+    himalayas(
+      himalayasPage({
+        guid: 'https://evil.example/companies/acme/jobs/junior-linux-engineer',
+      }),
+      himalayasNow,
+    ),
+  ).toEqual([]);
+  expect(
+    himalayas(himalayasPage({ companySlug: 'other' }), himalayasNow),
+  ).toEqual([]);
+  expect(referenceSchema.safeParse({ source: 'Himalayas', id: 'acme/junior-linux-engineer' }).success).toBe(
+    true,
+  );
+  expect(referenceSchema.safeParse({ source: 'Himalayas', id: 'acme/junior-linux-engineer?x' }).success).toBe(
+    false,
+  );
+  expect(
+    link({
+      source: 'Himalayas',
+      id: 'acme/junior-linux-engineer',
+      applicationUrl: 'https://evil.example/companies/acme/jobs/junior-linux-engineer',
+    }),
+  ).toBe('https://himalayas.app/companies/acme/jobs/junior-linux-engineer');
+});
+
+test('Himalayas maps structured seniority and employment types conservatively', () => {
+  const entry = himalayas(
+    himalayasPage({
+      title: 'Support Engineer',
+      seniority: ['Entry-level'],
+      employmentType: 'Part Time',
+    }),
+    himalayasNow,
+  )[0];
+  expect(entry?.details).toMatchObject({ seniority: 'ENTRY_LEVEL', workload: 'part_time' });
+  const multiple = himalayas(
+    himalayasPage({ title: 'Support Engineer', seniority: ['Mid-level', 'Senior'] }),
+    himalayasNow,
+  )[0];
+  expect(multiple?.details.seniority).toBe('UNKNOWN');
+  const intern = himalayas(
+    himalayasPage({ title: 'Support Engineer', seniority: [], employmentType: 'Intern' }),
+    himalayasNow,
+  )[0];
+  expect(intern?.details).toMatchObject({ seniority: 'INTERNSHIP', workload: 'unknown' });
+});
+
+test('Himalayas rejects malformed pages with controlled errors that do not echo provider text', () => {
+  const marker = 'private@example.org';
+  expect(() =>
+    himalayas({ updatedAt: 0, offset: 0, limit: 20, totalCount: 1, jobs: [{ title: marker }] }, himalayasNow),
+  ).toThrow('Invalid Himalayas feed');
+  let message = '';
+  try {
+    readHimalayasPage({ updatedAt: marker, jobs: [marker] }, himalayasNow);
+  } catch (error) {
+    message = String(error);
+  }
+  expect(message).toContain('Invalid Himalayas page');
+  expect(message).not.toContain(marker);
 });

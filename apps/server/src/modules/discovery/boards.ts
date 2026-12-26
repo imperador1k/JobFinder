@@ -1,5 +1,22 @@
-import { ashbyJobs, greenhouseJobs, jobicy, remotive, titleFacts } from './feeds.ts';
-import { ashby, boards, greenhouse, smartBoards, referenceSchema, type Details, type Reference } from '@jobfinder/shared';
+import { ashbyJobs, greenhouseJobs, himalayasJob, jobicy, readHimalayasPage, remotive, titleFacts } from './feeds.ts';
+import {
+  ashby,
+  boards,
+  emptyDetails,
+  greenhouse,
+  smartBoards,
+  referenceSchema,
+  type Details,
+  type Reference,
+} from '@jobfinder/shared';
+import {
+  fetchHimalayasBrowsePage,
+  fetchHimalayasJobStatus,
+  fetchHimalayasSearchPage,
+  HIMALAYAS_BROWSE_PAGES,
+  HIMALAYAS_SEARCH_PAGES,
+  HIMALAYAS_STATUS_CHECKS,
+} from './himalayas.ts';
 import { z } from 'zod';
 
 import { locationOf } from '../sources/itjobs/normalize.ts';
@@ -9,6 +26,16 @@ export type Lead = Reference & {
   jobicyUrl?: string;
   details: Details;
   published: number | null;
+  expiresAt?: number | null;
+  /** Set by a loader when the provider confirmed a stored job is closed. */
+  closed?: boolean;
+  closedAt?: number | null;
+};
+export type TrackedHimalayas = { id: string; expiresAt?: number | null };
+export type BoardLoadContext = {
+  now?: number;
+  himalayasApiKey?: string;
+  trackedHimalayas?: readonly TrackedHimalayas[];
 };
 type Board = (typeof boards)[number];
 const posting = z.object({
@@ -73,8 +100,13 @@ export function readBoard(source: (typeof smartBoards)[number], input: unknown):
   return result;
 }
 
-export async function fetchBoard(source: Board, signal: AbortSignal): Promise<Lead[]> {
-  const deadline = AbortSignal.any([signal, AbortSignal.timeout(15000)]);
+export async function fetchBoard(
+  source: Board,
+  signal: AbortSignal,
+  context: BoardLoadContext = {},
+): Promise<Lead[]> {
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(source === 'Himalayas' ? 25000 : 15000)]);
+  if (source === 'Himalayas') return fetchHimalayas(context, deadline);
   if (source === 'Jobicy')
     return jobicy(await getJson('https://jobicy.com/api/jobs?count=100&geo=portugal', deadline));
   if (source === 'Remotive')
@@ -118,6 +150,45 @@ export async function fetchBoard(source: Board, signal: AbortSignal): Promise<Le
     if (offset >= data.totalFound) return [...leads.values()];
   }
   throw new Error('Board exceeded page limit');
+}
+
+async function fetchHimalayas(context: BoardLoadContext, signal: AbortSignal): Promise<Lead[]> {
+  const now = context.now ?? Date.now();
+  const options = { apiKey: context.himalayasApiKey, signal };
+  const leads = new Map<string, Lead>();
+  for (let page = 1; page <= HIMALAYAS_SEARCH_PAGES; page++) {
+    const parsed = readHimalayasPage(await fetchHimalayasSearchPage(page, options), now);
+    for (const lead of parsed.leads) if (!leads.has(lead.id)) leads.set(lead.id, lead);
+    if (parsed.empty) break;
+  }
+  let cursor: string | undefined;
+  for (let page = 0; page < HIMALAYAS_BROWSE_PAGES; page++) {
+    const parsed = readHimalayasPage(await fetchHimalayasBrowsePage(cursor, options), now);
+    for (const lead of parsed.leads) if (!leads.has(lead.id)) leads.set(lead.id, lead);
+    if (!parsed.nextCursor) break;
+    cursor = parsed.nextCursor;
+  }
+  const missing = (context.trackedHimalayas ?? [])
+    .filter((item) => !leads.has(item.id))
+    .filter((item) => item.expiresAt == null || item.expiresAt > now)
+    .slice(0, HIMALAYAS_STATUS_CHECKS);
+  for (const item of missing) {
+    const result = await fetchHimalayasJobStatus(item.id, options);
+    if (result.status === 'closed' || result.status === 'not_found') {
+      leads.set(item.id, {
+        source: 'Himalayas',
+        id: item.id,
+        details: emptyDetails,
+        published: null,
+        closed: true,
+        closedAt: result.status === 'closed' ? (result.closedAt ?? null) : null,
+      });
+    } else if (result.status === 'open') {
+      const refreshed = himalayasJob(result.job, now).lead;
+      if (refreshed && refreshed.id === item.id) leads.set(item.id, refreshed);
+    }
+  }
+  return [...leads.values()];
 }
 
 async function getJson(url: string, signal: AbortSignal) {

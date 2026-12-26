@@ -1,5 +1,6 @@
 import { analyse, readDescription } from '../modules/discovery/analyse.ts';
 import {
+  APPLICATION_MANUAL_CHECKS,
   link,
   canAnalyse,
   canAnalyseWithAi,
@@ -11,6 +12,7 @@ import {
   parseProfile,
   type CandidateProfile,
 } from '@jobfinder/shared';
+import { buildCoverLetter } from '../modules/cv/cover-letter.ts';
 import { assessVacancy } from '../modules/cv/groq.ts';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -19,13 +21,24 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { writeTransaction, type Database } from '../database/client.ts';
 import { opportunities, opportunityAnalyses } from '../database/schema.ts';
-import { discover, inbox, insert, keyOf, setPreferences } from '../modules/discovery/store.ts';
+import {
+  discover,
+  inbox,
+  insert,
+  keyOf,
+  preferenceHistory,
+  recordStateChange,
+  restorePreferences,
+  setChecklistItem,
+  setPreferences,
+} from '../modules/discovery/store.ts';
 import {
   manualAnalysisFields,
   processAnalysisBatch,
   requestAnalysis,
   scheduleReanalysis,
 } from '../modules/discovery/analysis-queue.ts';
+import { loadHimalayasKey } from '../modules/discovery/himalayas.ts';
 import { sendError } from './send-error.ts';
 
 const change = z
@@ -47,8 +60,19 @@ export function registerDiscovery(app: FastifyInstance, db: Database, now: () =>
     }
     return inbox(db, candidate, now().getTime());
   });
-  app.post(root + '/search', async (_req, reply) => {
-    const report = await discover(db, now().getTime(), AbortSignal.timeout(20000));
+  app.post(root + '/search', async (req, reply) => {
+    const himalayas = await loadHimalayasKey(dataDir);
+    if (himalayas.state === 'invalid') {
+      req.log.warn({ reason: himalayas.reason }, 'Himalayas configuration invalid; using unkeyed requests');
+    }
+    const report = await discover(
+      db,
+      now().getTime(),
+      AbortSignal.timeout(20000),
+      undefined,
+      false,
+      { himalayasApiKey: himalayas.state === 'enabled' ? himalayas.apiKey : undefined },
+    );
     if (!report) return sendError(reply, 409, 'invalid_request', 'Pesquisa em curso.');
     return report;
   });
@@ -167,7 +191,63 @@ export function registerDiscovery(app: FastifyInstance, db: Database, now: () =>
   app.put(root + '/preferences', async (req, reply) => {
     const input = preferencesSchema.safeParse(req.body);
     if (!input.success) return sendError(reply, 400, 'invalid_request', 'Verifica as preferências.');
-    setPreferences(db, input.data);
+    setPreferences(db, input.data, now().getTime());
+    return { ok: true };
+  });
+  app.get(root + '/preferences/history', async () => ({ items: preferenceHistory(db) }));
+  app.post(root + '/preferences/restore', async (req, reply) => {
+    const input = z.strictObject({ id: z.int().positive() }).safeParse(req.body);
+    if (!input.success) return sendError(reply, 400, 'invalid_request', 'Versão de preferências inválida.');
+    const restored = restorePreferences(db, input.data.id, now().getTime());
+    if (!restored) return sendError(reply, 404, 'not_found', 'Versão de preferências desconhecida.');
+    return { ok: true, preferences: restored };
+  });
+  app.post(root + '/cover-letter', async (req, reply) => {
+    const input = z.strictObject({ ref: referenceSchema }).safeParse(req.body);
+    if (!input.success) return sendError(reply, 400, 'invalid_request', 'Pedido de carta inválido.');
+    const item = inbox(db).items.find((candidate) => keyOf(candidate) === keyOf(input.data.ref));
+    if (!item) return sendError(reply, 404, 'not_found', 'Vaga desconhecida.');
+    if (!item.details.role)
+      return sendError(reply, 422, 'invalid_request', 'Confirma a função da vaga antes de gerar a carta.');
+    let raw: string;
+    try {
+      raw = await readFile(join(dataDir, 'cv', 'profile.json'), 'utf8');
+    } catch {
+      return sendError(reply, 422, 'invalid_request', 'Guarda primeiro o perfil aprovado em «O meu CV».');
+    }
+    let profile: CandidateProfile;
+    try {
+      profile = parseProfile(JSON.parse(raw));
+    } catch {
+      return sendError(
+        reply,
+        422,
+        'invalid_request',
+        'Preenche e guarda «O meu CV» corretamente antes de gerar a carta.',
+      );
+    }
+    const draft = buildCoverLetter(profile, item);
+    if (!draft)
+      return sendError(reply, 422, 'invalid_request', 'Confirma a função da vaga antes de gerar a carta.');
+    return draft;
+  });
+  app.patch(root + '/checklist', async (req, reply) => {
+    const input = z
+      .strictObject({
+        ref: referenceSchema,
+        item: z.enum(APPLICATION_MANUAL_CHECKS),
+        done: z.boolean(),
+      })
+      .safeParse(req.body);
+    if (!input.success) return sendError(reply, 400, 'invalid_request', 'Pedido de checklist inválido.');
+    const updated = setChecklistItem(
+      db,
+      keyOf(input.data.ref),
+      input.data.item,
+      input.data.done,
+      now().getTime(),
+    );
+    if (!updated) return sendError(reply, 404, 'not_found', 'Vaga desconhecida.');
     return { ok: true };
   });
   app.patch(root + '/item', async (req, reply) => {
@@ -177,12 +257,17 @@ export function registerDiscovery(app: FastifyInstance, db: Database, now: () =>
     const updated = writeTransaction(db, () => {
       const current = db.orm.select().from(opportunities).where(eq(opportunities.key, keyOf(ref))).get();
       if (!current) return false;
+      const at = now().getTime();
       const set: Partial<typeof opportunities.$inferInsert> = {
         state,
         details: details ? JSON.stringify(details) : undefined,
-        closedAt: closed === true ? now().getTime() : closed === false ? null : undefined,
+        closedAt: closed === true ? at : closed === false ? null : undefined,
+        // An explicit manual reopen also overrides an automatic provider expiry.
+        expiresAt:
+          closed === false && current.expiresAt !== null && current.expiresAt <= at ? null : undefined,
       };
       db.orm.update(opportunities).set(set).where(eq(opportunities.key, keyOf(ref))).run();
+      if (state && state !== current.state) recordStateChange(db, keyOf(ref), state, at);
       if (details) {
         const previous = detailsSchema.parse(JSON.parse(current.details));
         const changed = manualAnalysisFields(previous, details);
@@ -197,7 +282,7 @@ export function registerDiscovery(app: FastifyInstance, db: Database, now: () =>
             db.orm.update(opportunityAnalyses).set({
               manualFields,
               manualInformation: manualFields.length > 0,
-              updatedAt: now().getTime(),
+              updatedAt: at,
             }).where(eq(opportunityAnalyses.opportunityKey, keyOf(ref))).run();
           }
         }

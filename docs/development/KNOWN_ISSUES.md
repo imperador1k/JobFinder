@@ -5,7 +5,7 @@ Open defects, limitations and operational risks. Do not hide failing tests or we
 ## KI-01 — Full suite can time out under parallel load
 
 - **Severity:** Medium.
-- **Evidence:** During the 2026-12-21 baseline run, `apps/server/src/logging.test.ts` timed out (5000 ms) and `apps/server/src/processes.test.ts` hit `ECONNREFUSED` while the full suite ran. Both files passed in isolation (`51 passed, 3 skipped`). Later full runs passed all tests (latest: session 6 clean run, 47 files, 1809 passed, 3 skipped, ~47.0 s). During session 5 parallel full runs also hit the same `logging.test.ts` timeout and `processes.test.ts` `ECONNREFUSED`, and once `apps/server/src/modules/sources/itjobs/client.test.ts` timing assertion (`expected 98.096... to be greater than 100`); each affected file passed in isolation (`logging` + `processes`: 51 passed, 3 skipped; `itjobs/client`: 45 passed) and the final full run passed.
+- **Evidence:** During the 2026-12-21 baseline run, `apps/server/src/logging.test.ts` timed out (5000 ms) and `apps/server/src/processes.test.ts` hit `ECONNREFUSED` while the full suite ran. Both files passed in isolation (`51 passed, 3 skipped`). Later full runs passed (session 9 clean reruns: 50 files, 1836 passed, 3 skipped, ~43.1 s and ~45.4 s; session 8: 48 files, 1826 passed, 3 skipped; session 7: 47 files, 1812 passed, 3 skipped). During session 9 one intermediate parallel full run failed in `processes.test.ts` (`ECONNREFUSED`) and `render.test.ts` (90 s timeout under load); both affected files passed in isolation and the next full run passed cleanly. During session 7 an intermediate run failed in `apps/server/src/modules/sources/itjobs/client.test.ts` on its abort/request-count assertion and passed in isolation; session 5 hits included `logging.test.ts`, `processes.test.ts` and `itjobs/client.test.ts` timing (`expected 98.096... to be greater than 100`). During session 10 one intermediate full run failed in `sources/itjobs/client.test.ts` timing (`expected 99.409... to be greater than 100`, isolated 45 passed) and a later one hit `logging.test.ts` timeout plus `processes.test.ts` `ECONNREFUSED` (isolated 51 passed, 3 skipped); full reruns passed cleanly (51 files, 1841 passed, 3 skipped, ~42.5 s and ~47.7 s).
 - **Likely cause:** Shared local ports/process startup, rate-limit timing assertions and CPU contention under Vitest parallelism on this workstation.
 - **Workaround:** Rerun the affected file(s) or the full suite; do not raise timeouts blindly or weaken assertions.
 - **Next step:** Investigate whether a global setup/serialization for process/network/timing tests is appropriate without slowing the suite excessively.
@@ -27,14 +27,14 @@ Open defects, limitations and operational risks. Do not hide failing tests or we
 ## KI-04 — Provider permissions and availability are not continuously verified
 
 - **Severity:** Medium.
-- **Evidence:** Live smoke checks were from December 2026; terms and APIs can change. New providers are not integrated.
-- **Impact:** Discovery coverage is limited to SmartRecruiters, Greenhouse, public Ashby, Jobicy and Remotive, plus manual links/alerts.
-- **Next step:** Recheck official documentation and permission before each new adapter; keep failed providers isolated.
+- **Evidence:** M2-01 official-source audit (session 11) approved Himalayas only under conditions, and M2-03 added its public API adapter in session 12. Terms, endpoints and rate limits may change; other candidates remain conditional, rejected or unverified.
+- **Impact:** Discovery includes Himalayas under ADR-023/024, but coverage remains bounded by a conservative 24-hour refresh and page/status-check limits; other new providers are not approved.
+- **Next step:** Recheck official documentation and permission before expanding/changing the adapter or deployment model; keep provider failures isolated and ITJobs paused.
 
 ## KI-05 - Browser E2E covers the main local flows only
 
 - **Severity:** Low (scope limitation).
-- **Evidence:** `npm run test:e2e` (`scripts/e2e-local.mjs`, session 6) reproducibly covers manual conditions, application state transitions, local CV preview/edit/update/approve/archive/history/download and 375/390/768/1440 px layout with temporary synthetic data, with no console/page errors. Sessions 4-5 additionally browser-validated dashboard explanations, feedback notes and the profile availability editor.
+- **Evidence:** `npm run test:e2e` (`scripts/e2e-local.mjs`, session 10) reproducibly covers manual conditions, application state transitions, application checklist ticks, truthful cover-letter generation/download, state history, aggregate learning-plan panel with separate hard-exclusion counts, explicit preference history/restore, local CV preview/edit/update/approve/archive/history/download and 375/390/768/1440 px layout with temporary synthetic data, with no console/page errors. Sessions 4-5 additionally browser-validated dashboard explanations, feedback notes and the profile availability editor.
 - **Impact:** Other views (full filters, alert import, every settings/profile field, optional Groq modes) are not automated; the harness also requires local Chromium (or `CHROMIUM_PATH`) and a free loopback port.
 - **Next step:** Extend `scripts/e2e-local.mjs` when UI flows change, using temporary synthetic data only and never real candidate data, live providers or Groq quota.
 
@@ -55,11 +55,11 @@ Open defects, limitations and operational risks. Do not hide failing tests or we
 - **Severity:** Low (resolved 2026-12-21 for card explanations).
 - **Evidence:** Card now states score is not probability of hiring, labels exclusions visibly, surfaces blocking "Para confirmar:" questions, and separates evidence/lacunas in structured details; `matchGuidance()` is unit-tested and card rendered at all four viewports without console errors.
 
-## KI-09 — Optional integrations not implemented or not required
+## KI-09 — Mailbox automation not implemented; Telegram opt-in exists
 
 - **Severity:** Low.
-- **Evidence:** Telegram notifications are not implemented. Mailbox/alert automation is not implemented beyond local `.eml` link extraction.
-- **Impact:** Core operation is unaffected; these remain opt-in future milestones.
+- **Evidence:** M6-01 implements optional Telegram daily aggregate notifications, disabled by default, privately configured by environment or `DATA_DIR/cv/.env.telegram`, with mocked tests and additive migration 0010 storing only timestamps/attempt counters. Mailbox/alert automation is not implemented beyond local `.eml` link extraction.
+- **Impact:** Core operation is unaffected; Telegram requires explicit configuration and a running worker; mailbox automation remains a future opt-in milestone.
 
 ## KI-10 — Legacy preference fallback without profile evidence
 
@@ -78,5 +78,33 @@ Open defects, limitations and operational risks. Do not hide failing tests or we
 
 - **Severity:** Low (scope limitation).
 - **Evidence:** Feedback is derived on every read from explicit decisions (saved/applied positive, ignored negative) using global role/skills/model/district traits with neutral ties; no schema migration or stored preferences. Hard-excluded items are never learned from or annotated, closed items are not annotated but explicit decisions on them still count as examples, and `incomplete` items receive no signal. Ordering adjustment is bounded to ±10 within strict status tiers.
-- **Impact:** Feedback helps sort undecided new vacancies and explain similarities, but cannot change match scores, statuses, coverage, blocking gaps, exclusions or unknown facts, and has no per-vacancy controls or preference history yet.
-- **Next step:** If richer personalisation is needed, add explicit preference history or per-trait controls as ordering-only signals with synthetic tests and another ADR; never let them override exclusions.
+- **Impact:** Feedback helps sort undecided new vacancies and explain similarities, but cannot change match scores, statuses, coverage, blocking gaps, exclusions or unknown facts, and has no per-vacancy controls yet.
+- **Next step:** If richer personalisation is needed, add per-trait controls as ordering-only signals with synthetic tests and another ADR; never let them override exclusions.
+
+## KI-13 - Preference history is explicit snapshots only
+
+- **Severity:** Low (scope limitation).
+- **Evidence:** Migration 0009 adds `preference_history`; snapshots are recorded only when an explicit `setPreferences` changes validated preferences (identical saves deduplicate), retained newest-first up to 50 entries, and restored only via an explicit authenticated action. Restore reuses the normal preference update, so hard exclusions, role-mismatch `not_recommended`, blocking gaps/questions and unknown facts remain authoritative; `store.test.ts` and `discovery.test.ts` assert this.
+- **Impact:** History is not an autosaved draft/undo log, entries older than 50 are pruned, and history itself never automatically reorders or changes match results.
+- **Next step:** If richer preference experimentation is required, preserve explicit save/restore semantics, bounded controlled-field snapshots and ADR-019 safeguards; never feed history directly into matching as hidden rules.
+
+## KI-14 - Telegram notifications are aggregate daily summaries only
+
+- **Severity:** Low (scope limitation).
+- **Evidence:** `telegram_state` and the worker send at most one fixed aggregate review summary per Europe/Lisbon day after the configured time, with at most three attempts 15 minutes apart. Only counts and fixed labels are sent; tokens/chat ids stay in private environment or `DATA_DIR/cv/.env.telegram` and never enter SQLite, logs, API responses or the browser. Configuration is read at worker startup.
+- **Impact:** Notifications are not real-time or per-vacancy alerts, there is no browser/API settings screen or delivery report, and configuration changes require restarting the worker. If same-day attempts are exhausted, no summary is sent later that day; if the worker is stopped, delivery waits until it runs again while due and attempts remain.
+- **Next step:** Extend only with explicit opt-in, aggregate/privacy-safe payloads, private configuration, bounded retries and mocked tests; never expose credentials to the browser or logs.
+
+## KI-15 - Application preparation is deterministic and manual-only
+
+- **Severity:** Low (scope limitation).
+- **Evidence:** Migration 0011 adds `application_checklist` (manual ticks only for `listing_reviewed` and `documents_ready`) and `application_state_history` (controlled states/timestamps, recorded only on explicit PATCH state changes). Checklist conditions/CV/applied items derive from match status, approved CV versions and explicit state. Cover-letter drafts are deterministic Portuguese templates grounded only in CV-visible approved profile entries and controlled vacancy facts; they omit contact details, do not claim unevidenced skills, list gaps separately and are never persisted or sent automatically.
+- **Impact:** Cover-letter style is fixed (no AI/creative variants), contact details must be added manually by the candidate, only two checklist items are manually tickable, and state history covers explicit PATCH transitions (not the initial `new` state before the first change). No automatic submission or recruiter messaging exists by design.
+- **Next step:** Extend only with truthful local facts, explicit user edits, privacy safeguards (no private/non-CV evidence or contact leakage), additive migrations and synthetic tests; never add automatic submission/messaging.
+
+## KI-16 - Learning plan is aggregate deterministic guidance only
+
+- **Severity:** Low (scope limitation).
+- **Evidence:** `summarizeSkillGaps()` in `apps/server/src/modules/discovery/gaps.ts` derives controlled top-20 skill gaps on each read from open, non-ignored opportunities in preferred known roles without confirmed exclusions. Only approved matching/profile and public project/experience evidence decides missing skills; no profile returns no learnable gaps. Hard exclusions are reported separately by category and never learned. Topics use a fixed `Estudar e praticar <label>` template with opportunity count and integer share; no migration or storage is added and matching/ranking/feedback/application data are untouched.
+- **Impact:** Guidance is aggregate and heuristic without personalised sequencing, course links, proficiency estimates, progress tracking or employment-likelihood claims; hard exclusions and blocking gaps remain authoritative in their own views. Shares are rounded percentages of relevant opportunities, not predictions.
+- **Next step:** Extend only with controlled aggregate data, explicit separation from hard exclusions, privacy-safe tests and no hidden matching side effects; never infer candidate skills or guarantees from vacancy counts.

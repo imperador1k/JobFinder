@@ -46,3 +46,24 @@ test('recognises Remotive postings for local import and rejects tracking or look
     applicationUrl: 'https://remotive.com/remote-jobs/software-dev/junior-linux-engineer-901',
   })).toBe('https://remotive.com/remote-jobs/software-dev/junior-linux-engineer-901');
 });
+
+test('recognises Himalayas job pages and strips tracking query strings', () => {
+  const refs = references(
+    'https://himalayas.app/companies/acme/jobs/junior-linux-engineer?utm_source=api https://himalayas.app/companies/acme/jobs/other-role https://himalayas.app.example.org/companies/acme/jobs/evil-role https://himalayas.app/companies/acme/jobs/',
+  );
+  expect(refs).toMatchObject([
+    { source: 'Himalayas', id: 'acme/junior-linux-engineer' },
+    { source: 'Himalayas', id: 'acme/other-role' },
+  ]);
+  expect(refs.map(link)).toEqual([
+    'https://himalayas.app/companies/acme/jobs/junior-linux-engineer',
+    'https://himalayas.app/companies/acme/jobs/other-role',
+  ]);
+  expect(
+    link({
+      source: 'Himalayas',
+      id: 'acme/junior-linux-engineer',
+      applicationUrl: 'https://himalayas.app/companies/acme/jobs/junior-linux-engineer?utm_source=api',
+    }),
+  ).toBe('https://himalayas.app/companies/acme/jobs/junior-linux-engineer?utm_source=api');
+});

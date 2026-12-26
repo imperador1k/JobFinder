@@ -64,6 +64,34 @@
       "when": 1797800000000,
       "tag": "0008_remotive_discovery",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1798035836693,
+      "tag": "0009_preference_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1798043620520,
+      "tag": "0010_telegram_state",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1798045232038,
+      "tag": "0011_application_tracking",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1798300000000,
+      "tag": "0012_himalayas_discovery",
+      "breakpoints": true
     }
   ]
 }

@@ -23,10 +23,78 @@ export const smartBoards = [
 ] as const;
 export const greenhouse = ['Cloudflare', 'Feedzai', 'Datadog', 'PagerDuty', 'Talkdesk'] as const;
 export const ashby = ['EverAI', 'Zego', 'Ashby'] as const;
-export const boards = [...smartBoards, ...greenhouse, ...ashby, 'Jobicy', 'Remotive'] as const;
+export const boards = [...smartBoards, ...greenhouse, ...ashby, 'Jobicy', 'Remotive', 'Himalayas'] as const;
 export const sources = ['LinkedIn', 'Net-Empregos', 'Indeed', ...boards] as const;
 export const states = ['new', 'saved', 'applied', 'ignored'] as const;
 export type State = (typeof states)[number];
+export const APPLICATION_MANUAL_CHECKS = ['listing_reviewed', 'documents_ready'] as const;
+export type ApplicationManualCheck = (typeof APPLICATION_MANUAL_CHECKS)[number];
+export const APPLICATION_CHECKLIST_IDS = [
+  'conditions',
+  'listing_reviewed',
+  'cv',
+  'documents_ready',
+  'applied',
+] as const;
+export type ApplicationChecklistId = (typeof APPLICATION_CHECKLIST_IDS)[number];
+export const applicationChecklistEntrySchema = z.strictObject({
+  id: z.enum(APPLICATION_CHECKLIST_IDS),
+  done: z.boolean(),
+  /** True for a confirmed exclusion or closed vacancy warning. Never set by a manual tick. */
+  blocked: z.boolean(),
+  manual: z.boolean(),
+  /** Timestamp of the explicit manual tick; null for derived items. */
+  updatedAt: z.int().nonnegative().nullable(),
+});
+export type ApplicationChecklistEntry = z.infer<typeof applicationChecklistEntrySchema>;
+export const applicationStateHistoryEntrySchema = z.strictObject({
+  state: z.enum(states),
+  at: z.int().nonnegative(),
+});
+export type ApplicationStateHistoryEntry = z.infer<typeof applicationStateHistoryEntrySchema>;
+export const coverLetterDraftSchema = z.strictObject({
+  subject: z.string().min(1).max(200),
+  body: z.string().min(1).max(12000),
+  evidencedSkills: z.array(z.string().min(1).max(80)).max(100),
+  gaps: z.array(z.string().min(1).max(300)).max(100),
+});
+export type CoverLetterDraft = z.infer<typeof coverLetterDraftSchema>;
+export const HARD_EXCLUSION_CATEGORIES = [
+  'SENIORITY',
+  'EXPERIENCE',
+  'UNPAID',
+  'PAY',
+  'SCHEDULE',
+  'WORK_MODEL',
+  'LOCATION',
+  'FINALISTS',
+  'OTHER',
+] as const;
+export type HardExclusionCategory = (typeof HARD_EXCLUSION_CATEGORIES)[number];
+export const learnableSkillGapSchema = z.strictObject({
+  skill: z.enum(TECHNOLOGIES),
+  label: z.string().min(1).max(80),
+  topic: z.string().min(1).max(160),
+  opportunities: z.int().positive(),
+  share: z.int().min(0).max(100),
+});
+export type LearnableSkillGap = z.infer<typeof learnableSkillGapSchema>;
+export const hardExclusionCountSchema = z.strictObject({
+  category: z.enum(HARD_EXCLUSION_CATEGORIES),
+  opportunities: z.int().positive(),
+});
+export type HardExclusionCount = z.infer<typeof hardExclusionCountSchema>;
+export const skillGapsSummarySchema = z.strictObject({
+  profileAvailable: z.boolean(),
+  considered: z.int().nonnegative(),
+  withGaps: z.int().nonnegative(),
+  learnable: z.array(learnableSkillGapSchema).max(100),
+  hardExclusions: z.strictObject({
+    opportunities: z.int().nonnegative(),
+    categories: z.array(hardExclusionCountSchema).max(HARD_EXCLUSION_CATEGORIES.length),
+  }),
+});
+export type SkillGapsSummary = z.infer<typeof skillGapsSummarySchema>;
 
 const unique = <T extends z.ZodType>(item: T) =>
   z
@@ -50,6 +118,12 @@ export const preferencesSchema = z
   })
   .refine((p) => p.classStart <= p.practicalStart);
 export type Preferences = z.infer<typeof preferencesSchema>;
+export const preferenceHistoryEntrySchema = z.strictObject({
+  id: z.int().positive(),
+  savedAt: z.int().nonnegative(),
+  preferences: preferencesSchema,
+});
+export type PreferenceHistoryEntry = z.infer<typeof preferenceHistoryEntrySchema>;
 export const defaults: Preferences = {
   roles: [
     'LINUX_ADMINISTRATION',
@@ -76,18 +150,44 @@ export const defaults: Preferences = {
   manualSearchSatisfiesDaily: false,
 };
 
+const himalayasIdPattern = /^[A-Za-z0-9][A-Za-z0-9-]{0,99}\/[A-Za-z0-9][A-Za-z0-9-]{0,149}$/;
+export function validHimalayasId(id: string): boolean {
+  return himalayasIdPattern.test(id);
+}
+function himalayasPath(id: string): string {
+  const [company, slug] = id.split('/');
+  return '/companies/' + company + '/jobs/' + slug;
+}
+export function validHimalayasJobUrl(id: string, url: unknown): url is string {
+  if (typeof url !== 'string' || url.length > 500 || !validHimalayasId(id)) return false;
+  const parsed = URL.parse(url);
+  return (
+    parsed !== null &&
+    parsed.protocol === 'https:' &&
+    parsed.hostname === 'himalayas.app' &&
+    !parsed.username &&
+    !parsed.password &&
+    !parsed.port &&
+    !parsed.hash &&
+    parsed.pathname === himalayasPath(id) &&
+    (parsed.search === '' || parsed.search === '?utm_source=api')
+  );
+}
 export const referenceSchema = z
   .strictObject({
     source: z.enum(sources),
-    id: z.string().regex(/^[1-9]\d{0,17}$|^[a-f0-9]{16}$|^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i),
+    id: z
+      .string()
+      .regex(
+        /^(?:[1-9]\d{0,17}|[a-f0-9]{16}|[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[A-Za-z0-9][A-Za-z0-9-]{0,99}\/[A-Za-z0-9][A-Za-z0-9-]{0,149})$/i,
+      ),
   })
-  .refine((r) =>
-    r.source === 'Indeed'
-      ? r.id.length === 16
-      : ashby.some((board) => board === r.source)
-        ? /^[0-9a-f-]{36}$/i.test(r.id)
-        : /^[1-9]\d{0,17}$/.test(r.id),
-  );
+  .refine((r) => {
+    if (r.source === 'Himalayas') return validHimalayasId(r.id);
+    if (r.source === 'Indeed') return r.id.length === 16;
+    if (ashby.some((board) => board === r.source)) return /^[0-9a-f-]{36}$/i.test(r.id);
+    return /^[1-9]\d{0,17}$/.test(r.id);
+  });
 export type Reference = z.infer<typeof referenceSchema>;
 export function validJobicyUrl(id: string, url: unknown): url is string {
   return (
@@ -117,6 +217,8 @@ export function link(ref: VacancyLink) {
   const base = canonical(ref);
   const url = ref.applicationUrl;
   if (ref.source === 'Remotive' && url && validRemotiveUrl(ref.id, url)) return url;
+  // Every Himalayas Apply action must use the API's applicationLink (a Himalayas job URL).
+  if (ref.source === 'Himalayas' && url && validHimalayasJobUrl(ref.id, url)) return url;
   if (!url || url === base) return base;
   if (url.length <= 500 && url.startsWith(base)) {
     const tail = url.slice(base.length);
@@ -132,6 +234,9 @@ function canonical({ source, id, jobicyUrl }: VacancyLink) {
       return jobicyUrl;
     case 'Remotive':
       return 'https://remotive.com/remote-jobs?search=' + encodeURIComponent(id);
+    case 'Himalayas':
+      if (!validHimalayasId(id)) throw new Error('Invalid Himalayas reference');
+      return 'https://himalayas.app' + himalayasPath(id);
     case 'Cloudflare':
       return 'https://boards.greenhouse.io/cloudflare/jobs/' + id + '?gh_jid=' + id;
     case 'Feedzai':
@@ -286,8 +391,14 @@ export type Opportunity = Reference & {
   match: Match;
   /** Present only on undecided new items when own decisions provide an ordering hint. */
   feedback?: FeedbackSignal;
+  /** Derived application checklist plus explicit manual ticks. */
+  checklist?: ApplicationChecklistEntry[];
+  /** Explicit state transitions recorded newest-first. */
+  stateHistory?: ApplicationStateHistoryEntry[];
   added: number;
   published: number | null;
+  /** Provider-confirmed expiry timestamp, when the provider publishes one. */
+  expiresAt?: number | null;
   verifiedAt?: number | null;
   closedAt?: number | null;
   analysis?: {
@@ -353,6 +464,7 @@ export type Inbox = {
   analysis: AnalysisSummary;
   review: ReviewSummary;
   feedback: FeedbackSummary;
+  skillGaps: SkillGapsSummary;
   nextDiscoveryAt: number | null;
 };
 

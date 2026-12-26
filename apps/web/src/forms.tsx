@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   canAnalyse,
   canAnalyseWithAi,
@@ -16,6 +16,7 @@ import {
   answers,
   link,
   preferencesSchema,
+  type PreferenceHistoryEntry,
   type Preferences,
   type Details,
   type Reference,
@@ -148,9 +149,63 @@ function Multiple<T extends string>({
   );
 }
 
-export function Profile({ initial, save }: { initial: Preferences; save: (v: Preferences) => void }) {
+const preferenceSummary = (p: Preferences) =>
+  [
+    `Áreas: ${p.roles.map(label).join(', ')}`,
+    `Competências: ${p.skills.map(label).join(', ') || 'nenhuma'}`,
+    `Distritos: ${p.districts.map(label).join(', ') || 'nenhum'}`,
+    `Regimes: ${p.models.map(label).join(', ')}`,
+    `Anos: ${p.years} · Viagem: ${p.commute} min · Aulas: ${p.classStart}-${p.practicalStart}`,
+    `Pesquisa diária: ${p.daily ? `sim (${p.dailyTime ?? '07:00'}, Lisboa)` : 'não'}`,
+  ].join(' · ');
+
+const samePreferences = (a: Preferences, b: Preferences) =>
+  JSON.stringify(preferencesSchema.parse(a)) === JSON.stringify(preferencesSchema.parse(b));
+
+const preferenceDate = (t: number) =>
+  new Date(t).toLocaleString('pt-PT', {
+    timeZone: 'Europe/Lisbon',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
+export function Profile({
+  initial,
+  save,
+  restore,
+}: {
+  initial: Preferences;
+  save: (v: Preferences) => void;
+  restore: (id: number) => void;
+}) {
   const [p, set] = useState(initial);
+  const [history, setHistory] = useState<PreferenceHistoryEntry[]>();
+  const [historyError, setHistoryError] = useState('');
+  useEffect(() => {
+    let active = true;
+    fetch('/api/v1/discovery/preferences/history', { signal: AbortSignal.timeout(10000) })
+      .then(async (res) => {
+        if (!res.ok) throw Error();
+        return (await res.json()) as { items?: PreferenceHistoryEntry[] };
+      })
+      .then((data) => {
+        if (active) setHistory(Array.isArray(data.items) ? data.items : []);
+      })
+      .catch(() => {
+        if (active) {
+          setHistory([]);
+          setHistoryError('Não foi possível carregar o histórico de preferências.');
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
   return (
+    <>
     <form
       onSubmit={(e) => {
         e.preventDefault();
@@ -263,6 +318,40 @@ export function Profile({ initial, save }: { initial: Preferences; save: (v: Pre
         <p>Escolhe uma área e um regime e verifica os horários.</p>
       )}
     </form>
+    <section className="preferenceHistory">
+      <h3>Histórico de preferências</h3>
+      <p>
+        Guardado apenas quando guardas uma alteração explícita. Restaurar aplica essa versão com as regras atuais de
+        compatibilidade: nunca ignora exclusões, lacunas por confirmar ou factos desconhecidos.
+      </p>
+      {historyError && <p role="alert">{historyError}</p>}
+      {history === undefined ? (
+        <p>A carregar histórico.</p>
+      ) : history.length === 0 ? (
+        <p>Ainda sem versões guardadas.</p>
+      ) : (
+        <ol>
+          {history.map((entry) => {
+            const current = samePreferences(entry.preferences, initial);
+            return (
+              <li key={entry.id}>
+                <p>
+                  <strong>{preferenceDate(entry.savedAt)}</strong>
+                  {current ? ' · versão atual' : ''}
+                </p>
+                <p className="preferenceSummary">{preferenceSummary(entry.preferences)}</p>
+                {!current && (
+                  <button type="button" className="plain" onClick={() => restore(entry.id)}>
+                    Restaurar esta versão
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </section>
+    </>
   );
 }
 
@@ -528,7 +617,7 @@ export function ImportLinks({ save }: { save: (v: Reference[]) => void }) {
     >
       <h2>Adicionar vagas</h2>
       <p>
-        Cola ligações diretas do LinkedIn, Net-Empregos, Indeed, Jobicy ou das empresas suportadas da Greenhouse e
+        Cola ligações diretas do LinkedIn, Net-Empregos, Indeed, Jobicy, Himalayas ou das empresas suportadas da Greenhouse e
         SmartRecruiters. Também podes abrir um alerta de emprego em formato .eml.
       </p>
       <label>

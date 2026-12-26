@@ -282,6 +282,7 @@ dt {
 dialog {
   width: min(620px, 96vw);
   max-height: 92dvh;
+  overflow: auto;
   color: inherit;
   box-shadow: 0 12px 70px #11292130;
 }
@@ -503,6 +504,12 @@ a svg {
 }
 
 /* Structured CV editor and preview */
+.preferenceHistory { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 14px; }
+.preferenceHistory h3 { font-size: 16px; margin: 0 0 6px; }
+.preferenceHistory ol { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 10px; max-height: 260px; overflow: auto; }
+.preferenceHistory li { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.preferenceHistory li p { margin: 0 0 5px; font-size: 13px; overflow-wrap: anywhere; }
+.preferenceHistory .preferenceSummary { color: #405c55; }
 .resume-form { display: grid; gap: 12px; max-height: 78vh; overflow: auto; padding-right: 6px; }
 .resume-form section { border-top: 1px solid #ddd; padding-top: 10px; }
 .resume-form section:first-of-type { border-top: 0; }
@@ -517,6 +524,23 @@ a svg {
 .resume-form .row { display: grid; gap: 8px; border-bottom: 1px dashed #ddd; padding: 6px 0; }
 .resume-form .hint, .cv-panel .hint { color: #555; font-size: 12px; }
 .cv-panel { margin: 8px 0; }
+.application-panel { margin: 8px 0; }
+.application-panel .hint { color: #555; font-size: 12px; }
+.application-panel .checklist { list-style: none; padding-left: 0; }
+.application-panel .checklist li { margin: 4px 0; }
+.application-panel .checklist label.check { margin: 0; font-weight: 400; }
+.application-panel .checklist .status { color: #405c55; font-size: 12px; margin-left: 4px; }
+.application-panel .cover-letter { display: grid; gap: 8px; margin-top: 8px; }
+.application-panel .cover-letter label { display: grid; gap: 4px; font-size: 13px; }
+.application-panel .cover-letter textarea { width: 100%; }
+.application-panel .stateHistory { list-style: none; padding-left: 0; font-size: 13px; }
+.application-panel .stateHistory li { margin: 3px 0; }
+.skillGapsPanel { margin-top: 10px; }
+.skillGapsPanel summary { cursor: pointer; font-weight: 600; }
+.skillGapsPanel .hint { color: #555; font-size: 12px; }
+.skillGapList, .hardExclusionList { margin: 8px 0; padding-left: 20px; font-size: 13px; }
+.skillGapList li, .hardExclusionList li { margin: 4px 0; overflow-wrap: anywhere; }
+.hardExclusions { color: #925419; font-size: 13px; margin: 10px 0 4px; }
 .cv-panel .archive { display: grid; gap: 4px; margin: 6px 0; }
 .cv-preview { display: grid; gap: 8px; margin-top: 10px; }
 .cv-preview iframe { width: 100%; height: 480px; border: 1px solid #ccc; background: #fff; }

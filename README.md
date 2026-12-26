@@ -10,10 +10,12 @@ JobFinder is a personal job search tool for Portugal. It checks public listings,
 
 **TypeScript · Node.js 24 · Fastify · React · SQLite · Drizzle ORM · Playwright**
 
-- **Discovery** — Search across SmartRecruiters, Greenhouse, public Ashby boards, [Jobicy](https://jobicy.com) and [Remotive](https://remotive.com) by role or extract supported links from saved email alerts in the browser. The original email stays on the device.
+- **Discovery** — Search across SmartRecruiters, Greenhouse, public Ashby boards, [Jobicy](https://jobicy.com), [Remotive](https://remotive.com) and [Himalayas](https://himalayas.app) by role or extract supported links from saved email alerts in the browser. Himalayas listings use its public API, preserve its official application link and show source attribution; descriptions and raw feed data are discarded. The original email stays on the device.
 - **Dashboard** — The initial “Para mim” view combines confirmed good matches with technically relevant vacancies that need confirmation; those promising vacancies remain clearly distinct from confirmed recommendations.
 - **Matching** — Review evidence and unanswered questions separately. Missing pay or work hours cannot earn points. [Scoring rules](#reading-a-match)
 - **CVs** — Generate an A4 PDF from approved profile entries, with an optional photo. The renderer runs offline. [Setup](#local-cv-generator)
+- **Applications** — Prepare each application manually with a truthful checklist, status history and a local cover-letter draft grounded only in the approved profile and controlled vacancy facts. No contact details are inserted and nothing is submitted automatically.
+- **Learning plan** — See aggregate learnable skill gaps from relevant vacancies against approved profile evidence, with suggested study topics separated from confirmed hard exclusions. It only suggests topics, is not an employment guarantee and never changes scores, exclusions or rankings.
 - **Reliability** — The worker runs independently from the API. A database lease prevents overlapping searches, and repeated imports preserve manual edits.
 
 The separate ITJobs integration remains paused pending clarification of processing permissions. The app does not sign in to LinkedIn or access an inbox.
@@ -85,6 +87,7 @@ JobFinder is not deployed or updated by this repository automatically. On a priv
 
 Automatic backup assets are available in `deploy/`. They are templates and are not installed or enabled. Copy and replace `USER` paths explicitly, review permissions, and enable only after the owner approves a systemd user service/timer.
 - [Jobicy](https://jobicy.com) supplies up to 100 recent remote jobs across employers using its Portugal filter. Successful checks are spaced at least an hour apart. A regional listing does not establish eligibility to work from Portugal. The original, validated Jobicy URL (including its slug) is retained for attribution and applications.
+- [Himalayas](https://himalayas.app) uses the official public search, browse and job-status API. Successful refreshes are spaced at least 24 hours apart and bounded to four search pages, two browse pages and eight tracked-job status checks. Listings are remote and restricted to Portugal when the provider supplies location restrictions; only controlled facts, expiry dates and validated official application links are retained. Visible Himalayas attribution is shown in the app. An optional API key is private server-side configuration; discovery works without one.
 
 Automatic discovery uses titles for role and technology matching. On each supported card, or in **Editar condições**, **Analisar descrição** fetches a single existing SmartRecruiters, Greenhouse, public Ashby or Jobicy posting from its public API. Only controlled terms and numeric experience ranges return to the browser. Confirm suggestions before saving. No Groq request is involved. Source descriptions, company names from the aggregator and raw responses are discarded. Unknown conditions require manual review. A failed board does not block the others. Open the source listing to confirm it is still active. On networks with HTTPS_PROXY, Node 24 may require NODE_USE_ENV_PROXY=1.
 
@@ -97,6 +100,8 @@ The worker maintains a persistent analysis queue for supported SmartRecruiters, 
 Use **Guardadas** to set opportunities aside. Every imported vacancy keeps its application link across searches, edits and restarts, including when a board stops returning it. The employer can still close the listing. **Abrir candidatura** opens the site and **Copiar link** copies the address. Both leave the application status unchanged.
 
 After a successful PDF generation the exact file is archived under that vacancy. Open the CV history to retrieve a previous version without calling Groq or rendering the file again. **Com CV guardado** filters the current tab to jobs with archived PDFs. Only mark **Candidatei-me** after submitting the application yourself.
+
+Each card also has a manual application panel. It combines derived checklist items (confirmed compatible conditions, approved CV for the vacancy, applied state) with two explicit manual ticks (listing reviewed and documents ready), shows the newest-first state history recorded on explicit state changes, and generates a deterministic Portuguese cover-letter draft. The draft cites only CV-visible public profile evidence, lists unevidenced vacancy skills as gaps instead of claiming them, omits contact details and original vacancy text, and can be copied or downloaded as `.txt`. It is never stored and the approved profile file is unchanged. Add any contact details yourself and review before sending; nothing is submitted automatically. Application tracking uses additive migration `0011_application_tracking` (`application_state_history` and `application_checklist`); stop the app and run `npm run db:migrate` after updating.
 
 ## Hosting
 
@@ -112,9 +117,15 @@ For SmartRecruiters and Greenhouse vacancies, **Avaliar com IA** is an explicit,
 
 January and February are treated as an exam period when selected for the opportunity. Check the actual exam dates. A theoretical class overlap requires review. Travel after work that conflicts with practical classes needs negotiation. On-call and shifts are exclusions only when explicitly marked as regular mandatory on-call or mandatory rotating shifts. Inferred labels are editable and can be wrong.
 
+### Optional Telegram notifications
+
+Telegram notifications are optional, disabled by default and never required for core operation. To opt in, set `TELEGRAM_ENABLED=true`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` and optionally `TELEGRAM_DAILY_TIME` (default `07:00`, Europe/Lisbon) in the worker process environment, or in the private `DATA_DIR/cv/.env.telegram` file (default `data/cv/.env.telegram`; mode 0600 on POSIX; Git ignores it). Run `npm run telegram:check` to validate the configuration and send one fixed test message. Restart the worker after changing the configuration.
+
+The worker sends at most one fixed aggregate daily summary after the configured time. It contains only review counts and fixed labels, never vacancy titles, descriptions, contacts, profile fields or secrets. Failed deliveries retry at most three times per day, 15 minutes apart, and never stop the worker. Only timestamps and attempt counters are stored in SQLite (`telegram_state`, additive migration `0010_telegram_state`), never the token or chat id. Credentials are never exposed to the browser UI or logs. Stop the worker and run `npm run db:migrate` after updating to apply this additive migration.
+
 ## Backups
 
-The database and its backups contain personal CVs, including any photos embedded in those PDFs. Keep them private. Run `npm run db:backup` to create a timestamped snapshot under the configured data directory in `backups/`. It uses SQLite online backup and checks integrity and foreign keys before naming the file `jobfinder.db`. Ignore incomplete snapshots. Keep a second private copy on a different device. Test recovery using a fresh DATA_DIR with only the restored database before starting the app. Profile files, photos and keys are separate. No scheduled backup is installed.
+The database and its backups contain personal CVs, including any photos embedded in those PDFs. Keep them private. Run `npm run db:backup` to create a timestamped snapshot under the configured data directory in `backups/`. It uses SQLite online backup and checks integrity and foreign keys before naming the file `jobfinder.db`. Ignore incomplete snapshots. Keep a second private copy on a different device. Test recovery using a fresh DATA_DIR with only the restored database before starting the app. Profile files, photos and keys are separate; the optional Telegram configuration file is also private and separate. No scheduled backup is installed.
 
 ## Commands
 
@@ -128,6 +139,7 @@ The database and its backups contain personal CVs, including any photos embedded
 | `npm run itjobs:check` | Checks the ITJobs key with the list of places, which has no job data. Saves nothing |
 | `npm run jobs:import` | Imports every ITJobs listing as fixed values. **Paused:** it refuses to run |
 | `npm run jobs:diagnose` | Read-only, aggregated report from the local database (uses `DATA_DIR`; never prints private data). Supports `-- --json` |
+| `npm run telegram:check` | Optional explicit Telegram configuration check and one fixed test message |
 
 ## Importing jobs
 
@@ -140,7 +152,7 @@ The last log line of an import has the number of listings created, updated, unch
 
 ## Configuration
 
-Development needs none, apart from the key above. [.env.example](.env.example) explains every setting. Only the two ITJobs commands read `.env`; everything else comes from the process environment.
+Development needs none, apart from the key above. [.env.example](.env.example) explains every setting. Only the two ITJobs commands read `.env`; everything else comes from the process environment, except optional Telegram settings which may also live in private `data/cv/.env.telegram`.
 
 ## Rules worth knowing
 

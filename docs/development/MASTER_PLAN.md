@@ -49,6 +49,8 @@ Goal: broaden legitimate coverage without weakening privacy or permission hygien
 
 Deliverables: verify official API documentation, terms, rate limits, authentication and storage rights for each new provider before implementation. Keep failed providers isolated. Never add authenticated scraping. ITJobs remains paused.
 
+Status: M2-01 official-source audit completed in session 11 (ADR-023), followed by the Himalayas-only M2-03 adapter in session 12 (ADR-024). It uses the official public API, retains controlled facts and validated `applicationLink` only, credits Himalayas visibly, observes bounded refresh/retry limits, and expires/marks closed listings without losing manual state. Adzuna remains conditional; We Work Remotely and Landing.Jobs are rejected for persistent local storage; other candidates remain unverified/not ready. ITJobs remains paused.
+
 ### Milestone 3 — Alert and email ingestion
 
 Goal: capture opportunities from the candidate's own alerts through an authorised local mechanism.
@@ -69,7 +71,7 @@ Goal: learn from the candidate's own decisions without inventing facts.
 
 Deliverables: editable availability by date range, preference history, and feedback signals that influence ordering but never override hard exclusions.
 
-Status: M5-01 editable availability by date range (session 4) and M5-02 feedback signals (session 5) are complete. Preference history from the deliverables above is not started.
+Status: M5-01 editable availability by date range (session 4), M5-02 feedback signals (session 5) and M5-03 explicit preference history/restore (session 7) are complete.
 
 ### Milestone 6 — Notifications
 
@@ -77,17 +79,23 @@ Goal: optional reminders outside the dashboard.
 
 Deliverables: Telegram disabled by default, opt-in, mocked in tests, never required for core operation.
 
+Status: M6-01 optional Telegram daily aggregate notifications are complete (session 8): private opt-in configuration, fixed aggregate payload, additive `telegram_state` migration 0010, bounded retries, worker failure isolation and `npm run telegram:check`.
+
 ### Milestone 7 — Application preparation and tracking
 
 Goal: support truthful, manual applications.
 
 Deliverables: tailored CV review and archive (already present), cover-letter support where truthful, application checklist and status history. No automatic submission.
 
+Status: M7-01 structured profile v2/archived CV versions and M7-02 truthful cover-letter drafts, manual application checklist and status history are complete (session 9). Cover-letter drafts are deterministic and manual-review only; no automatic submission.
+
 ### Milestone 8 — Career development
 
 Goal: turn repeated gaps into a learning plan.
 
 Deliverables: aggregate skill gaps from real opportunities, suggested learning topics, and separation between learnable gaps and hard exclusions.
+
+Status: M8-01 aggregate learnable skill gaps is complete (session 10): read-derived from controlled codes with approved-profile evidence, deterministic topics/counts/shares, separate confirmed hard-exclusion counts, no storage/migration and no matching/ranking effect; sidebar aggregate panel and synthetic E2E coverage.
 
 ### Milestone 9 — Final validation and release discipline
 

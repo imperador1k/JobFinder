@@ -142,11 +142,22 @@ writeTransaction(db, () => {
     db,
     [
       { source: 'Cloudflare', id: '201', details: { ...emptyDetails }, published: now },
-      { source: 'Cloudflare', id: '202', details: ideal, published: now },
+      {
+        source: 'Cloudflare',
+        id: '202',
+        details: { ...ideal, skills: ['NODEJS', 'LINUX', 'DOCKER'] },
+        published: now,
+      },
       {
         source: 'Cloudflare',
         id: '203',
         details: { ...ideal, role: 'LINUX_ADMINISTRATION', skills: ['LINUX', 'DOCKER'] },
+        published: now,
+      },
+      {
+        source: 'Cloudflare',
+        id: '204',
+        details: { ...ideal, skills: ['NODEJS', 'KUBERNETES'], paid: 'no' },
         published: now,
       },
     ],
@@ -245,7 +256,17 @@ try {
   // 1. Manual details: complete an incomplete synthetic vacancy through the dialog and reload.
   await page.goto(origin + '/', { waitUntil: 'networkidle' });
   await showAll(page);
-  await waitCardCount(page, 3);
+  await waitCardCount(page, 4);
+  const gapsPanel = page.locator('.skillGapsPanel');
+  await gapsPanel.locator('summary').click();
+  assert.match((await gapsPanel.locator('summary').textContent()) ?? '', /Lacunas de aprendizagem · 1 tema/);
+  const gapsText = (await gapsPanel.textContent()) ?? '';
+  assert.match(gapsText, /Agregado de 2 vagas relevantes/);
+  assert.match(gapsText, /Estudar e praticar Docker/);
+  assert.match(gapsText, /2 vagas \(100%\)/);
+  assert.match(gapsText, /Exclusões confirmadas \(não contam como lacunas\): 1 vaga/);
+  assert.match(gapsText, /Trabalho não remunerado: 1/);
+  assert.equal(gapsText.includes('Kubernetes'), false);
   const manualCard = card(page, '201');
   assert.equal((await manualCard.locator('.tag').textContent())?.trim(), 'Incompleta');
   await manualCard.getByRole('button', { name: 'Editar condições' }).click();
@@ -296,7 +317,7 @@ try {
 
   await page.reload({ waitUntil: 'networkidle' });
   await showAll(page);
-  await waitCardCount(page, 3);
+  await waitCardCount(page, 4);
   const manualReloaded = card(page, '201');
   assert.equal((await manualReloaded.locator('.tag').textContent())?.trim(), 'Excelente oportunidade');
   const manualReloadedText = (await manualReloaded.textContent()) ?? '';
@@ -349,7 +370,7 @@ try {
   // 3. CV flow: preview locally, edit only for this vacancy, approve, archive and download.
   await page.locator('nav button', { hasText: 'Novas' }).click();
   await showAll(page);
-  await waitCardCount(page, 2);
+  await waitCardCount(page, 3);
   const cvCard = card(page, '202');
   const cvPanel = cvCard.locator('details.cv-panel');
   await cvPanel.locator('summary').click();
@@ -404,7 +425,7 @@ try {
 
   await page.reload({ waitUntil: 'networkidle' });
   await showAll(page);
-  await waitCardCount(page, 2);
+  await waitCardCount(page, 3);
   const cvPanelReloaded = card(page, '202').locator('details.cv-panel');
   assert.match((await cvPanelReloaded.locator('summary').textContent()) ?? '', /Histórico \(1\)/);
   await cvPanelReloaded.locator('summary').click();
@@ -416,10 +437,141 @@ try {
   assert.equal(savedDownload.suggestedFilename(), 'CV-Cloudflare-202-v1.pdf');
   assert.equal(Buffer.compare(savedBytes, approvedBytes), 0);
   assert.equal(Buffer.compare(readFileSync(profilePath), profileBefore), 0);
+
+  // 3b. Manual application checklist, truthful cover-letter draft and state history.
+  const appPanel = card(page, '202').locator('details.application-panel');
+  await appPanel.locator('summary').click();
+  assert.match((await appPanel.locator('summary').textContent()) ?? '', /Checklist 2\/5/);
+  const appPanelText = (await appPanel.textContent()) ?? '';
+  assert.match(appPanelText, /CV aprovado para esta vaga/);
+  assert.match(appPanelText, /Condições e requisitos compatíveis e confirmados/);
+  const reviewedCheckbox = appPanel.getByRole('checkbox', { name: 'Revi o anúncio original e as condições' });
+  assert.equal(await reviewedCheckbox.isChecked(), false);
+  await reviewedCheckbox.click();
+  const appStatus = appPanel.locator('p[role="status"]');
+  await appStatus.filter({ hasText: 'Passo marcado.' }).waitFor({ state: 'visible' });
+  assert.equal(await reviewedCheckbox.isChecked(), true);
+  assert.match((await appPanel.locator('summary').textContent()) ?? '', /Checklist 3\/5/);
+  const afterTick = await apiGet('/api/v1/discovery');
+  const ticked202 = afterTick.items.find((item) => item.id === '202');
+  assert.equal(
+    ticked202?.checklist.find((entry) => entry.id === 'listing_reviewed')?.done,
+    true,
+  );
+
+  await page.reload({ waitUntil: 'networkidle' });
+  await showAll(page);
+  await waitCardCount(page, 3);
+  const appPanelReloaded = card(page, '202').locator('details.application-panel');
+  await appPanelReloaded.locator('summary').click();
+  assert.equal(
+    await appPanelReloaded.getByRole('checkbox', { name: 'Revi o anúncio original e as condições' }).isChecked(),
+    true,
+  );
+  await appPanelReloaded.getByRole('button', { name: 'Gerar rascunho de carta' }).click();
+  await appPanelReloaded.locator('.cover-letter textarea').waitFor({ state: 'visible' });
+  assert.match((await appPanelReloaded.locator('p[role="status"]').textContent()) ?? '', /Rascunho gerado localmente/);
+  const letterSubject = await appPanelReloaded.locator('.cover-letter input').inputValue();
+  const letterBody = await appPanelReloaded.locator('.cover-letter textarea').inputValue();
+  assert.match(letterSubject, /Desenvolvimento backend/);
+  assert.match(letterSubject, /Cloudflare #202/);
+  assert.match(letterBody, /Node\.js/);
+  assert.match(letterBody, /Example API/);
+  assert.match(letterBody, /Example Candidate/);
+  assert.equal(letterBody.includes('example@example.org'), false);
+  assert.match((await appPanelReloaded.locator('.cover-letter').textContent()) ?? '', /Competências com evidência/);
+  await appPanelReloaded.locator('.cover-letter textarea').fill(letterBody + '\n\nLinha revista.');
+  const [letterDownload] = await Promise.all([
+    page.waitForEvent('download'),
+    appPanelReloaded.getByRole('button', { name: 'Descarregar .txt' }).click(),
+  ]);
+  assert.equal(letterDownload.suggestedFilename(), 'Carta-Cloudflare-202.txt');
+  const downloadedLetter = readFileSync(await letterDownload.path(), 'utf8');
+  assert.match(downloadedLetter, /Linha revista\./);
+  assert.equal(Buffer.compare(readFileSync(profilePath), profileBefore), 0);
+
+  const afterApplication = await apiGet('/api/v1/discovery');
+  const item203History = afterApplication.items.find((item) => item.id === '203').stateHistory;
+  assert.deepEqual(
+    item203History.map((entry) => entry.state),
+    ['ignored', 'applied', 'saved'],
+  );
+  await page.locator('nav button', { hasText: 'Ignoradas' }).click();
+  await card(page, '203').waitFor({ state: 'visible' });
+  const historyPanel = card(page, '203').locator('details.application-panel');
+  await historyPanel.locator('summary').click();
+  const historyText = (await historyPanel.locator('.stateHistory').textContent()) ?? '';
+  assert.match(historyText, /Ignorada/);
+  assert.match(historyText, /Candidatura submetida/);
+  assert.match(historyText, /Guardada/);
+  await page.locator('nav button', { hasText: 'Novas' }).click();
+  await showAll(page);
+  await waitCardCount(page, 3);
+  const updatedGapsText = (await page.locator('.skillGapsPanel').textContent()) ?? '';
+  assert.match(updatedGapsText, /Agregado de 2 vagas relevantes/);
+  assert.match(updatedGapsText, /Estudar e praticar Docker/);
+  assert.match(updatedGapsText, /1 vaga \(50%\)/);
+  assert.equal(updatedGapsText.includes('Kubernetes'), false);
+
+  // 4. Explicit preference history: save, deduplicate, restore through normal rules and persist on reload.
+  const preferencesButton = page.locator('header').getByRole('button', { name: 'Preferências' });
+  const openPreferences = async () => {
+    await preferencesButton.click();
+    const preferencesDialog = page.locator('dialog');
+    await preferencesDialog.waitFor({ state: 'visible' });
+    return preferencesDialog;
+  };
+  const commuteInput = (preferencesDialog) =>
+    preferencesDialog
+      .locator('form label')
+      .filter({ hasText: /^\s*Viagem até às aulas \(min\)/ })
+      .locator('input');
+  const historyTexts = async () => {
+    const history = await apiGet('/api/v1/discovery/preferences/history');
+    return history.items.map((entry) => entry.preferences.commute);
+  };
+
+  let preferencesDialog = await openPreferences();
+  await preferencesDialog.locator('.preferenceHistory').getByText('Ainda sem versões guardadas.').waitFor();
+  await commuteInput(preferencesDialog).fill('25');
+  await preferencesDialog.getByRole('button', { name: 'Guardar preferências' }).click();
+  await preferencesDialog.waitFor({ state: 'hidden' });
+  const preferencesNotice = (await page.locator('article [role="status"]').first().textContent())?.trim();
+  assert.equal(preferencesNotice, 'Alterações guardadas.');
+  assert.equal((await apiGet('/api/v1/discovery')).preferences.commute, 25);
+  assert.deepEqual(await historyTexts(), [25]);
+
+  preferencesDialog = await openPreferences();
+  await preferencesDialog.locator('.preferenceHistory li', { hasText: 'Viagem: 25 min' }).waitFor();
+  assert.equal(
+    await preferencesDialog
+      .locator('.preferenceHistory li', { hasText: 'Viagem: 25 min' })
+      .getByRole('button', { name: 'Restaurar esta versão' })
+      .count(),
+    0,
+  );
+  await commuteInput(preferencesDialog).fill('35');
+  await preferencesDialog.getByRole('button', { name: 'Guardar preferências' }).click();
+  await preferencesDialog.waitFor({ state: 'hidden' });
+  assert.equal((await apiGet('/api/v1/discovery')).preferences.commute, 35);
+  assert.deepEqual(await historyTexts(), [35, 25]);
+
+  preferencesDialog = await openPreferences();
+  const olderPreference = preferencesDialog.locator('.preferenceHistory li', { hasText: 'Viagem: 25 min' });
+  await olderPreference.waitFor();
+  await olderPreference.getByRole('button', { name: 'Restaurar esta versão' }).click();
+  await preferencesDialog.waitFor({ state: 'hidden' });
+  const restoreNotice = (await page.locator('article [role="status"]').first().textContent())?.trim();
+  assert.equal(restoreNotice, 'Preferências restauradas.');
+  assert.equal((await apiGet('/api/v1/discovery')).preferences.commute, 25);
+  assert.deepEqual(await historyTexts(), [25, 35, 25]);
+  await page.reload({ waitUntil: 'networkidle' });
+  assert.equal((await apiGet('/api/v1/discovery')).preferences.commute, 25);
+  assert.equal(Buffer.compare(readFileSync(profilePath), profileBefore), 0);
   assert.deepEqual(errors, []);
   await context.close();
 
-  // 4. Layout and overflow checks at the four required viewports against the same synthetic data.
+  // 5. Layout and overflow checks at the four required viewports against the same synthetic data.
   const viewports = [];
   for (const [width, height] of [
     [375, 812],
@@ -436,7 +588,7 @@ try {
     watchErrors(layoutPage, layoutErrors);
     await layoutPage.goto(origin + '/', { waitUntil: 'networkidle' });
     await showAll(layoutPage);
-    await waitCardCount(layoutPage, 2);
+    await waitCardCount(layoutPage, 3);
     await card(layoutPage, '201').getByRole('button', { name: 'Editar condições' }).click();
     const manualDialog = layoutPage.locator('dialog');
     await manualDialog.waitFor({ state: 'visible' });
@@ -451,6 +603,24 @@ try {
     assert.equal(dialogMetrics.dialogOpen, true);
     await manualDialog.getByRole('button', { name: 'Fechar' }).click();
     await manualDialog.waitFor({ state: 'hidden' });
+    await layoutPage.locator('header').getByRole('button', { name: 'Preferências' }).click();
+    const preferencesDialog = layoutPage.locator('dialog');
+    await preferencesDialog.waitFor({ state: 'visible' });
+    await preferencesDialog.locator('.preferenceHistory li').first().waitFor();
+    const preferencesMetrics = await layoutPage.evaluate(() => {
+      const dialog = document.querySelector('dialog');
+      return {
+        open: dialog?.open ?? false,
+        clientWidth: dialog?.clientWidth ?? 0,
+        scrollWidth: dialog?.scrollWidth ?? 0,
+      };
+    });
+    const preferencesBox = await preferencesDialog.boundingBox();
+    assert.ok(preferencesBox && preferencesBox.x >= 0 && preferencesBox.x + preferencesBox.width <= width + 0.5);
+    assert.equal(preferencesMetrics.open, true);
+    assert.ok(preferencesMetrics.scrollWidth <= preferencesMetrics.clientWidth + 1);
+    await preferencesDialog.getByRole('button', { name: 'Fechar' }).click();
+    await preferencesDialog.waitFor({ state: 'hidden' });
     const mobileCvPanel = card(layoutPage, '202').locator('details.cv-panel');
     await mobileCvPanel.locator('summary').click();
     await mobileCvPanel.locator('.archive button').first().waitFor({ state: 'visible' });
@@ -461,6 +631,37 @@ try {
     }));
     assert.equal(cvMetrics.documentWidth, width);
     assert.equal(cvMetrics.archiveButtons, 1);
+    const mobileApplicationPanel = card(layoutPage, '202').locator('details.application-panel');
+    await mobileApplicationPanel.locator('summary').click();
+    await mobileApplicationPanel
+      .getByRole('checkbox', { name: 'Revi o anúncio original e as condições' })
+      .waitFor({ state: 'visible' });
+    const applicationMetrics = await layoutPage.evaluate(() => {
+      const target = [...document.querySelectorAll('.card')].find((el) =>
+        el.textContent?.includes('Cloudflare #202'),
+      );
+      return {
+        viewport: window.innerWidth,
+        documentWidth: document.documentElement.scrollWidth,
+        checklistItems: target?.querySelectorAll('.application-panel .checklist li').length ?? 0,
+        checklistChecked: target?.querySelectorAll('.application-panel .checklist input:checked').length ?? 0,
+      };
+    });
+    assert.equal(applicationMetrics.documentWidth, width);
+    assert.equal(applicationMetrics.checklistItems, 5);
+    assert.equal(applicationMetrics.checklistChecked, 1);
+    const skillGapsPanel = layoutPage.locator('.skillGapsPanel');
+    await skillGapsPanel.locator('summary').click();
+    await skillGapsPanel.locator('.skillGapList li').first().waitFor({ state: 'visible' });
+    const skillGapMetrics = await layoutPage.evaluate(() => ({
+      viewport: window.innerWidth,
+      documentWidth: document.documentElement.scrollWidth,
+      gapItems: document.querySelectorAll('.skillGapList li').length,
+      hardExclusionItems: document.querySelectorAll('.hardExclusionList li').length,
+    }));
+    assert.equal(skillGapMetrics.documentWidth, width);
+    assert.equal(skillGapMetrics.gapItems, 1);
+    assert.equal(skillGapMetrics.hardExclusionItems, 1);
     const tags = {
       manual: (await card(layoutPage, '201').locator('.tag').textContent())?.trim(),
       cv: (await card(layoutPage, '202').locator('.tag').textContent())?.trim(),
@@ -468,7 +669,16 @@ try {
     assert.equal(tags.manual, 'Excelente oportunidade');
     assert.equal(tags.cv, 'Excelente oportunidade');
     assert.deepEqual(layoutErrors, []);
-    viewports.push({ width, height, ...dialogMetrics, ...cvMetrics, tags });
+    viewports.push({
+      width,
+      height,
+      ...dialogMetrics,
+      ...preferencesMetrics,
+      ...cvMetrics,
+      ...applicationMetrics,
+      ...skillGapMetrics,
+      tags,
+    });
     await layoutContext.close();
   }
 
@@ -482,7 +692,30 @@ try {
           status: item201.match.status,
           reloaded: true,
         },
-        application: { finalState: 'ignored', persisted: true, versions: 1 },
+        application: {
+          finalState: 'ignored',
+          persisted: true,
+          versions: 1,
+          checklistPersisted: true,
+          stateHistory: item203History.map((entry) => entry.state),
+          coverLetter: {
+            subject: letterSubject,
+            downloaded: true,
+            profileUnchanged: true,
+          },
+        },
+        skillGaps: {
+          afterIgnore: afterApplication.skillGaps.learnable[0],
+          hardExclusions: afterApplication.skillGaps.hardExclusions.opportunities,
+          computed: afterApplication.skillGaps.considered,
+        },
+        preferences: {
+          notice: preferencesNotice,
+          restoreNotice,
+          history: await historyTexts(),
+          currentCommute: 25,
+          persisted: true,
+        },
         cv: {
           draftBytes: draftPdf.length,
           approvedBytes: approvedBytes.length,

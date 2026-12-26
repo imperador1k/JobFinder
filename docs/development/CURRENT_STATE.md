@@ -1,37 +1,41 @@
 # Current state
 
-Last verified: 2026-12-22 (session 6). This is the concise snapshot; detailed history is in `SESSION_LOG.md`, decisions in `DECISIONS.md`, and backlog in `TASKS.md`.
+Last verified: 2026-12-26 (session 12, M2-03 Himalayas adapter; build, full suite and browser E2E passed). This is the concise snapshot; detailed history is in `SESSION_LOG.md`, decisions in `DECISIONS.md`, and backlog in `TASKS.md`.
 
 ## Repository and environment
 
 - Branch: `main`.
-- Latest commit: `a2677d9 feat: add editable availability date ranges`.
-- Working tree contains uncommitted M5-02 (feedback ordering signals) and M9-03 (reproducible local browser E2E) changes; check `git status` before continuing.
+- Latest commit: `e332369 test: add reproducible local browser E2E validation` (includes M5-02 and M9-03).
+- Working tree contains uncommitted M5-03 (explicit preference history), M6-01 (optional Telegram notifications), M7-02 (application checklist, status history and truthful cover-letter drafts), M8-01 (aggregate learnable skill gaps), M2-01 provider audit and M2-03 Himalayas integration; check `git status` before continuing. No commit was made.
 - Node.js 24.24.0 is required (`engines: >=24 <25`).
 - Current Windows runtime path: `C:\Users\User\AppData\Local\JobFinder\node-v24.24.0-win-x64\node.exe`.
 - System Node on this workstation is v26 and incompatible with the repository engine.
-- Stack: TypeScript 7.0.2, Fastify 5, React, Vite 8.4.2, SQLite/better-sqlite3, Drizzle, Zod, Pino, Vitest 5.1.2, Playwright/Chromium, optional Groq.
+- Stack: TypeScript 7.0.2, Fastify 5, React, Vite 8.4.2, SQLite/better-sqlite3, Drizzle, Zod, Pino, Vitest 5.1.2, Playwright/Chromium, optional Groq and optional Telegram notifications.
 - Local `data/jobfinder.db` exists but predates current migrations. It was not migrated or modified.
 - Production was not accessed in this session.
 
 ## Product baseline
 
-- Discovery providers: SmartRecruiters (BoschGroup, Devoteam, NatixisInPortugal, AlterSolutions, Devexperts, Eurofins), Greenhouse (Cloudflare, Feedzai, Datadog, PagerDuty, Talkdesk), public Ashby boards (EverAI, Zego, Ashby), Jobicy and Remotive.
+- Discovery providers: SmartRecruiters (BoschGroup, Devoteam, NatixisInPortugal, AlterSolutions, Devexperts, Eurofins), Greenhouse (Cloudflare, Feedzai, Datadog, PagerDuty, Talkdesk), public Ashby boards (EverAI, Zego, Ashby), Jobicy, Remotive and Himalayas.
+- Provider audit/integration (M2-01/M2-03, sessions 11-12): Himalayas is the only new provider approved and integrated, under official API/terms conditions (ADR-023/024). It uses bounded public API polling, optional private server-side key, validated official `applicationLink`, visible source credit, controlled-facts-only storage and expiry/closed-job handling. Adzuna remains conditional; Remote OK, Lever, EURES, Recruitee, Workable, Teamtailor, Personio, enterprise ATS, The Muse and Portuguese/EU portals remain unverified/not ready; We Work Remotely and Landing.Jobs are rejected for persistent storage. ITJobs remains paused.
 - Manual ingress: direct listing links and local `.eml` alert link extraction in the browser; original email stays local and is discarded after review.
 - Description analysis: persistent queue in the worker for SmartRecruiters, Greenhouse, public Ashby and Jobicy; only controlled codes and bounded numbers are stored.
 - Candidate profile: structured profile v2 at `data/cv/profile.json` is the source of truth; legacy migration is supported without inventing facts. Optional structured availability date ranges are edited in "O meu CV" and persisted additively in the same JSON file.
 - CV workflow: offline Chromium PDF rendering, deterministic local selection, optional Groq selection/assisted writing, archived CV versions with status.
-- Local browser E2E: `npm run test:e2e` builds the apps, seeds a temporary synthetic SQLite database and profile v2, serves the built web bundle from the local API, exercises manual details, application state and CV flows in Chromium, and checks 375/390/768/1440 px; no real data, external providers or Groq.
-- Dashboard: "Para mim" combines confirmed best matches and promising review-needed roles; filters, manual condition editing, CV history and application state are present. The hero, sidebar and report panel show an aggregate daily review summary and stale-analysis visibility. Cards and the sidebar/report show feedback ordering notes derived from the candidate's own decisions, only adjusting order.
-- Optional integrations: Groq is explicit opt-in and budgeted; Telegram is not implemented and stays optional/disabled by default; ITJobs importer remains paused.
+- Application preparation: per-vacancy manual checklist (derived conditions/CV/applied state plus explicit manual ticks for listing review and documents), status history recorded on explicit state changes, and deterministic truthful Portuguese cover-letter drafts grounded only in CV-visible approved profile entries and controlled vacancy facts. Drafts are not persisted, include no contact details and nothing is submitted automatically.
+- Learning plan: `Inbox.skillGaps` is derived on every read from controlled skill codes of open, non-ignored opportunities in preferred known roles without confirmed exclusions. It lists up to 20 learnable skill gaps against approved profile/matching evidence (profile skills plus public CV project/experience tags), with deterministic labels/topics, opportunity counts and integer shares. Hard-confirmed exclusions are reported separately by fixed category and never contribute learnable gaps. Without an approved profile, no learnable gaps are invented. No storage, migration or matching/ranking change.
+- Local browser E2E: `npm run test:e2e` builds the apps, seeds a temporary synthetic SQLite database and profile v2, serves the built web bundle from the local API, exercises manual details, application state, application checklist/cover-letter/state history, aggregate skill-gap panel, explicit preference history/restore and CV flows in Chromium, and checks 375/390/768/1440 px; no real data, external providers or Groq.
+- Dashboard: "Para mim" combines confirmed best matches and promising review-needed roles; filters, manual condition editing, CV history, application state and the manual application panel (checklist, cover-letter draft, state history) are present. The hero, sidebar and report panel show an aggregate daily review summary and stale-analysis visibility; the sidebar includes the collapsible aggregate learning-plan panel with separate confirmed-exclusion counts. Cards and the sidebar/report show feedback ordering notes derived from the candidate's own decisions, only adjusting order.
+- Preference history: explicit preference saves are versioned in SQLite (newest 50 validated snapshots) and can be restored from the Preferences dialog; restoring runs the normal preference update so hard exclusions, blocking gaps and unknown facts still decide match results. History itself never affects matching or ordering automatically.
+- Optional integrations: Groq is explicit opt-in and budgeted; optional Telegram daily aggregate notifications are implemented, disabled by default, privately configured by environment or `DATA_DIR/cv/.env.telegram`, tested with mocked `fetch` and never expose credentials to the browser/API. Himalayas works without an API key; its optional key is read from server/worker environment or private `DATA_DIR/.env.himalayas` and never stored/exposed. ITJobs importer remains paused.
 - Access: API binds only to `127.0.0.1`; requests require the allowed Tailscale login, permitted host, and origin validation for writes.
 - Diagnostics: `npm run jobs:diagnose` is read-only, privacy-safe and supports `-- --json`.
 
 ## Repository map
 
-- `apps/server`: Fastify API, worker, database schema/migrations, discovery adapters, fact extraction, matching, analysis queue, CV generation and diagnostics.
-- `apps/web`: React/Vite dashboard, filters, profile editor, link/email import, CV history and application state.
-- `packages/shared`: Zod schemas and domain contracts (profile v2, discovery details, preferences, match).
+- `apps/server`: Fastify API, worker, database schema/migrations, discovery adapters, fact extraction, matching, aggregate skill-gap derivation, analysis queue, CV generation and diagnostics.
+- `apps/web`: React/Vite dashboard, filters, profile editor, link/email import, CV history, application state/preparation (checklist, cover letter, state history) and aggregate learning-plan panel.
+- `packages/shared`: Zod schemas and domain contracts (profile v2, discovery details, preferences, match, application checklist/history, cover-letter draft, skill-gap summary).
 - `scripts`, `templates`, `deploy`: local start/dev orchestration, synthetic-data browser E2E (`scripts/e2e-local.mjs`), example/CV templates and backup service templates.
 - `docs/architecture`: overview, matching, discovery and privacy design.
 - `docs/development`: plan, state, tasks, session log, decisions, known issues, tests, providers, deployment and next-session notes.
@@ -50,6 +54,7 @@ $env:Path = "$env:LOCALAPPDATA\JobFinder\node-v24.24.0-win-x64;$env:Path"
 - `npm run jobs:diagnose`: read-only privacy-safe diagnosis (`-- --json` supported).
 - `npm run db:migrate`: apply migrations only when the API/worker are stopped and the user intends it.
 - `npm run db:backup`: create and verify a SQLite backup.
+- `npm run telegram:check`: validate optional Telegram configuration and send one fixed test message.
 
 ## Matching state (MATCH_VERSION 3)
 
@@ -86,79 +91,84 @@ $env:Path = "$env:LOCALAPPDATA\JobFinder\node-v24.24.0-win-x64;$env:Path"
 - `technicalRelevance` normalises role 40 + skills 60 over observed technical signals; `technicalCoverage` reports observed signal coverage.
 - `MATCH_VERSION` is 3; `jobs:diagnose` reports the active version.
 
-## Milestone 1 verification additions
+## Earlier milestone verification additions
 
-- Stale-recommendation/profile-update tests through the `inbox` path: `apps/server/src/modules/discovery/store.test.ts` (preference changes recalculate without migration, profile evidence tiers change scores, manual state/details survive, old rows recalc to v3).
-- Synthetically generated full-description fixtures: `apps/server/src/modules/discovery/synthetic-descriptions.test.ts` (Greenhouse/SmartRecruiters-shaped descriptions with mocked fetch, temporary SQLite, extraction + queue + matching, privacy checks, unknown remains unknown, preferred years stay preferred).
-- Provider resilience tests in `store.test.ts`: one failing provider does not roll back successful sources, failed rate-limit timestamp is not advanced, retries succeed later; repeated imports deduplicate, preserve manual state/details, keep user-provided longer smart-recruiter links, reopen closed items, keep reposts (new IDs) separate.
-- Dashboard explanation polish:
-  - score line states it is not employment probability;
-  - role-mismatch note explains high numeric score with `not_recommended`;
-  - exclusions have a visible "Excluída:" label;
-  - blocking gaps show a visible "Para confirmar:" summary;
-  - details separate "Evidência e critérios avaliados" from "Lacunas que impedem confirmação" / "Pontos a confirmar";
-  - `matchGuidance()` in `apps/web/src/search.ts` is unit-tested.
-- Browser validation with local Playwright + Chromium against a temporary synthetic database (no production/local real data): 375, 390, 768 and 1440 px; page width matched viewport at every size, no console or page errors, all explanation elements present. Mobile navigation horizontal scroll is intentional.
+- Milestone 1: recalc/manual-preservation/provider-resilience tests in `store.test.ts`, synthetic description fixtures in `synthetic-descriptions.test.ts`, guidance tests in `search.test.ts`, and four-viewport browser explanation validation.
+- Milestone 4: `review.ts` stale predicate and aggregate `summarizeReview()`, shared `publishedToday()`/`isPromisingForMe()`, aggregate-only review/stale dashboard UI, `review.test.ts`.
+- Milestone 5: M5-01 availability ranges in profile v2 JSON with matching-invariant tests and browser editor check; M5-02 read-derived feedback ordering bounded to ±10 in `search.ts` with no score/status effect; M5-03 migration 0009 `preference_history` in store/routes/Preferences dialog with explicit normal-rule restore and four-viewport E2E.
+- Milestone 6: M6-01 disabled-by-default Telegram in `modules/notifications/telegram.ts`, private env/file config, aggregate fixed payload, migration 0010 `telegram_state`, bounded retries, worker isolation and `npm run telegram:check`; module and worker tests mock `fetch`.
 
-## Milestone 4 verification additions
+## Milestone 7 verification additions
 
-- `apps/server/src/modules/discovery/review.ts`: `isStaleAnalysis()` flags completed analyses (`analysed`, `partial`, `manual_review`) produced by an extractor older than `FACTS_VERSION`; `summarizeReview()` computes aggregate daily-review counts from inbox items and the analysis summary (active new, published/added today in Europe/Lisbon, confirmed split, promising, review_required, incomplete, stale analyses, queue totals and failed/unavailable/manual-review counts).
-- `packages/shared/src/discovery.ts`: adds `ReviewSummary`, `Inbox.review` and per-item `analysis.stale`; `publishedToday()` and `isPromisingForMe()` live in shared and are re-exported from `apps/web/src/search.ts` so server and web use identical rules.
-- `inbox()` in `store.ts` derives stale flags and the review summary on every read; no schema migration.
-- Dashboard (`App.tsx`/`styles.css`): hero shows today's new, confirmed split, pending confirmation and promising counts plus stale/queue/failed flags; sidebar shows stale count/warning and the renamed reanalysis action; report panel adds a "Revisão diária" aggregate block; stale cards show a visible warning.
-- `review.test.ts` (3 tests): aggregate counting and queue math, stale predicate by status and extractor version, and an `inbox()` privacy check confirming candidate secret markers never appear in the review summary.
-- Privacy: review output contains only numeric aggregates and fixed labels; no titles, descriptions, contacts, profile fields or raw provider responses.
-- Browser validation with local Playwright + Chromium against temporary synthetic `DATA_DIR`: 375/390/768/1440 px, 5 cards, document width matched viewport, no console/page errors, daily summary, stale warning, report counts and stale card warning present; mobile navigation horizontal scroll is intentional.
+- Additive migration `0011_application_tracking.sql` creates `application_state_history` (`id`, `opportunity_key` FK cascade, controlled `state`, `changed_at`, index, check) and `application_checklist` (`opportunity_key`, controlled `item`, `checked_at`, composite primary key, check). Only controlled codes, keys and timestamps are stored.
+- Shared strict contracts add `APPLICATION_MANUAL_CHECKS`, `APPLICATION_CHECKLIST_IDS`, `ApplicationChecklistEntry`, `ApplicationStateHistoryEntry`, `CoverLetterDraft` and optional `Opportunity.checklist` / `stateHistory`.
+- `buildApplicationChecklist()` derives `conditions` (done only for confirmed compatible `recommended`/`good_match` without exclusions or closed warning; blocked for exclusions or closed vacancies; `stretch`, `review_required`, `incomplete` and `not_recommended` stay unchecked and unblocked), `cv` (approved archived version), `applied` (`state === 'applied'`) and explicit manual ticks for `listing_reviewed` and `documents_ready`. `PATCH /api/v1/discovery/checklist` accepts strict `{ ref, item, done }` with existing auth/origin guards; `PATCH /api/v1/discovery/item` appends an `application_state_history` row only when state actually changes; `inbox()` exposes newest-first history and the checklist. Manual ticks and history never alter matching, feedback or `MATCH_VERSION` (stays 3).
+- `buildCoverLetter()` produces a deterministic Portuguese draft grounded only in controlled vacancy facts and CV-visible approved profile entries (skills with `includeInCv`, public projects/experience with `includeInCv`), uses accurate category wording, cites only evidenced skills, lists unevidenced vacancy skills as gaps, omits contact details/private entries/original descriptions and is never persisted. `POST /api/v1/discovery/cover-letter` requires strict `{ ref }`: unknown vacancy 404, missing/invalid profile or unknown role 422 with fixed messages; the profile file remains unchanged.
+- Web card panel adds the manual checklist with explicit toggles and blocked warning, cover-letter generation/edit/copy/download `.txt` with evidenced skills, gaps and manual-review/no-submission wording, and newest-first state history.
+- Tests: `application.test.ts` (2 tests), `cover-letter.test.ts` (4 tests), `store.test.ts` (+2), `discovery.test.ts` (+2), `privacy.test.ts` table/column assertions; E2E adds checklist tick persistence, cover-letter generation/download/profile immutability and state history across reload plus four-viewport checklist checks.
 
-## Milestone 5 verification additions
+## Milestone 8 verification additions
 
-- Profile v2 adds optional `personal.availabilityRanges` (`id`, inclusive `start`/`end` ISO dates, `kind` = `available|limited|unavailable`, optional short note; max 24). Shared `availabilityRangeSchema` validates real dates, `start <= end`, unique ids and non-overlapping ranges; existing profiles without the field parse unchanged. `availabilityForDate()` does inclusive lookup.
-- `Resume.tsx` adds a "Disponibilidade por datas" editor with date inputs, state selector, optional note, removal, current Lisbon-day status and an explicit privacy/matching hint; `forms.tsx` points users to that section. `personal.availability` remains the short CV text; date ranges are private planning data and are not included in the CV.
-- No SQLite schema migration is needed (profile is private JSON at `data/cv/profile.json`). `profile.test.ts` verifies an existing profile file reads unchanged and gains ranges on save without losing fields, rejects invalid/overlapping ranges and echoes no private notes.
-- `store.test.ts` proves availability ranges do not change match results, scores, review summary or hard exclusions; `candidate.test.ts` verifies schema/helper behavior and matching-evidence invariance.
-- Browser validation with local Playwright + Chromium against temporary synthetic `DATA_DIR`: 375/390/768/1440 px, no document overflow and dialog inside viewport, no console/page errors; availability section, privacy hint, today status and all fields present; overlap error shown, second range saved and persisted while `personal.availability` remained intact.
-- M5-02 feedback signals: new `apps/server/src/modules/discovery/feedback.ts` derives signals on every read (no schema migration, no new stored data). Saved (weight 1) and applied (weight 2) are positive examples; ignored (weight 1) is negative; hard-excluded items are never examples and never annotated. Traits are controlled role/skills/model/district codes with ties neutral.
-- Similarity score is clamped to -100..100 (role ±40, skills ±40 weighted by vacancy skill fraction, model ±10, district ±5) and surfaced only when |score| >= 15 with a fixed reason stating it only adjusts order. Feedback attaches only to undecided `new`, non-closed, non-excluded, non-incomplete items; `review_required` can show the note while keeping its status and questions.
-- Shared types add `FeedbackSignal`, `FeedbackSummary`, optional `Opportunity.feedback` and `Inbox.feedback`; the summary carries only positive/negative counts and `active`. Match objects, scores, statuses, coverage, exclusions and unknown facts are unchanged; `MATCH_VERSION` stays 3.
-- Web ranking moved into `apps/web/src/search.ts` as `rankOpportunity()` plus bounded `feedbackAdjustment()` (clamped ±10, `round(score / 10)`). Ranking uses strict status tiers so feedback only breaks ties inside a tier; `excluded` stays `-100` and `not_recommended` stays fixed.
-- Dashboard shows a positive/negative feedback line on cards, a sidebar notice and a report summary explaining that feedback only adjusts the order of new vacancies and never changes exclusions, gaps or scores.
-- Tests: `feedback.test.ts` (3 tests: inactive without decisions; positive/negative signals and excluded/decided/closed/incomplete targets not annotated; ties neutral, applied outweighs ignored, no mutation), `store.test.ts` (+1 test: saved/ignored decisions add signals without changing any match, blocked gaps stay blocking, exclusions stay excluded/null score), `search.test.ts` (+1 test: bounded adjustment, status tiers cannot be crossed, excluded always lowest, `not_recommended` fixed).
-- Browser validation with local Playwright + Chromium against temporary synthetic `DATA_DIR`: 375/390/768/1440 px, document width matched viewport, no console/page errors; positive/negative card notes shown, blocked card kept its tag, excluded card had no feedback and stayed "Incompatível", sidebar/report transparency present; changing a synthetic card to saved updated counts and removed its feedback note while the excluded card remained excluded.
+- Shared strict contracts in `packages/shared/src/discovery.ts`: `HARD_EXCLUSION_CATEGORIES`, `HardExclusionCategory`, `learnableSkillGapSchema`/`LearnableSkillGap`, `hardExclusionCountSchema`/`HardExclusionCount`, `skillGapsSummarySchema`/`SkillGapsSummary` and `Inbox.skillGaps`.
+- `apps/server/src/modules/discovery/gaps.ts` exports `summarizeSkillGaps(items, preferences, evidence)` and `LEARNABLE_GAP_LIMIT = 20`. It is derived on every `inbox()` read after feedback: relevant opportunities are open (`!closedAt`), not ignored, not excluded and without `match.exclusions`, with a known role included in `preferences.roles`. Hard-excluded opportunities (all stored items with excluded status or exclusions) are counted separately by category (`SENIORITY`, `EXPERIENCE`, `UNPAID`, `PAY`, `SCHEDULE`, `WORK_MODEL`, `LOCATION`, `FINALISTS`, `OTHER`) and never contribute learnable gaps.
+- With an approved profile, evidenced skills are matching profile skill tags (`evidence.skills`) plus public CV project/experience tags (`evidence.projectSkills`); missing controlled `details.skills` are aggregated across relevant opportunities, sorted by count descending then skill code, capped at 20, with deterministic `techLabel()` label, `topic` = `Estudar e praticar <label>` and integer `share` percentage. Without evidence, `profileAvailable` is false and `learnable` stays empty.
+- No migration, persisted table, profile change or matching/ranking/feedback/application effect; `evaluate()` and `MATCH_VERSION = 3` are untouched, and the 40 acceptance scenarios are unchanged.
+- Web sidebar adds a collapsible "PLANO DE APRENDIZAGEM" panel showing aggregate theme counts/percentages, separate confirmed hard-exclusion counts by category, profile-unavailable prompt, and explicit wording that it only suggests study topics, is not a guarantee of employment and does not change scores or exclusions.
+- Tests: `gaps.test.ts` (3 tests: relevant/hard-exclusion separation, profile/project evidence and no-profile behavior, bounded deterministic ordering), `store.test.ts` (+1: on-read aggregation and ignore/state change without altering matches or storing profile data), `discovery.test.ts` (+1: aggregate-only schema, no-store, profile grounding, no personal fields in response/logs/DB); E2E adds learning-plan assertions before/after ignoring a vacancy and four-viewport gap/exclusion layout checks.
 
-## Milestone 9 verification additions
+## Milestone 2-03 verification additions
 
-- `scripts/e2e-local.mjs` / `npm run test:e2e`: reproducible local browser E2E using a temporary synthetic `DATA_DIR`, synthetic profile v2 and three synthetic Cloudflare opportunities, with the built web bundle served by the local API; no real data, `data/`, network providers or Groq. Loopback port 4311 (`E2E_PORT` override), port preflight, optional `CHROMIUM_PATH`, and server/temp cleanup.
-- Covers manual conditions (incomplete -> recommended, persisted after reload), application state (new -> saved -> applied -> ignored with counts/persistence), and deterministic local CV flow (preview, per-vacancy edit, approval guard, update, approve/download `CV-Cloudflare-202-v1.pdf`, history re-download byte-identical, profile bytes unchanged and edit absent from API).
-- Checks 375x812, 390x844, 768x1024 and 1440x900: document width matches viewport, manual dialog inside viewport, archived CV download present, no console/page errors.
+- `apps/server/src/modules/discovery/himalayas.ts` implements optional server-side API-key loading, documented search/browse/status endpoints, bounded retry/backoff and strict endpoint/ID validation. `feeds.ts` discards descriptions, company marketing fields and raw payloads; it retains controlled role/seniority/workload/location facts, dates and the validated official `applicationLink`.
+- `boards.ts` merges bounded search/browse results, checks up to eight tracked jobs missing from those pages, and marks confirmed closed/not-found jobs without replacing user corrections. Successful provider refreshes are spaced at least 24 hours apart; expired listings are excluded and migration 0012 adds only `himalayas_checked` and `expires_at`.
+- The dashboard gives visible Himalayas source credit; Apply links preserve the validated API `applicationLink`. Tests use synthetic fixtures and mocked fetch, including rate limits, API-key privacy, feed failure isolation, expiry and manual-state preservation.
 
-## Verification in this session
+## Verification in session 10
 
-- `npm run build`: passed; 139 modules, JS 405.00 kB (122.02 kB gzip), CSS 7.49 kB (2.41 kB gzip), `postal-mime` chunk 85.65 kB (30.35 kB gzip).
-- `npm run test:e2e`: passed; manual details, application state and CV flows validated against temporary synthetic data, including 375/390/768/1440 px with no console/page errors, document width matching viewport and unchanged profile bytes.
-- Full `npm test -- --reporter=dot`: passed cleanly; 47 files, 1809 passed, 3 skipped, duration ~47.0 s.
+- Targeted: `gaps.test.ts`, `store.test.ts`, `discovery.test.ts`, `acceptance.test.ts` passed (4 files, 79 tests).
+- `npm run build`: passed; 140 modules, JS 415.70 kB (124.81 kB gzip), CSS 8.98 kB (2.68 kB gzip), `postal-mime` chunk 85.65 kB (30.35 kB gzip).
+- `npm run test:e2e`: passed; synthetic browser flows include manual details, application state, application checklist/cover-letter/state history, learning-plan aggregation before/after ignoring a vacancy (Docker theme, separate unpaid exclusion, no hard-excluded Kubernetes gap), preference history/restore and CV preview/approve/download at 375/390/768/1440 px with no console/page errors and matching document width.
+- Full `npm test -- --reporter=dot`: passed cleanly twice (51 files, 1841 passed, 3 skipped; ~42.5 s and ~47.7 s). Two intermediate full runs hit known KI-01 flakes: first `sources/itjobs/client.test.ts` timing (`expected 99.409... to be greater than 100`, isolated 45 passed), then `logging.test.ts` timeout and `processes.test.ts` `ECONNREFUSED` (isolated 51 passed, 3 skipped); reruns passed cleanly. No tests were removed, skipped or weakened.
 - `git diff --check`: clean.
-- No commits, pushes, merges or deployments were performed.
+- No commits, pushes, merges or deployments were performed; migrations 0009, 0010 and 0011 were exercised only on temporary synthetic databases, leaving local old `data/jobfinder.db` untouched.
+
+## Verification in session 11 (M2-01 provider audit)
+
+- Documentation-only audit: official provider documentation and terms were fetched read-only on 2026-12-26; no provider API credentials/quota, job import, Groq/Telegram call or production access was used.
+- `git diff --check`: clean after the documentation patch.
+- No source or test files changed, so build, Vitest and browser E2E were not rerun; latest code verification remains session 10 (51 files, 1841 passed, 3 skipped; build and E2E passed).
+- No commit, push, merge, deployment or migration was performed; local old `data/jobfinder.db` remains untouched.
+
+## Verification in session 12 (M2-03 integration)
+
+- Focused Himalayas/provider/store/route/privacy/migration/application checks: 9 files, 136 passed.
+- `npm run build`: passed; TypeScript compilation and production web bundle (140 modules).
+- Full `npm test -- --reporter=dot --maxWorkers=2`: passed; 52 files, 1862 passed, 3 skipped.
+- `npm run test:e2e`: passed using temporary synthetic data; manual/application/CV/preferences/learning-plan flows and 375/390/768/1440 px layouts; no console/page errors.
+- No production access, provider credential/quota use, old local DB migration, commit, push or deployment.
+- `git diff --check`: passed after the final documentation updates.
 
 ## Known limitations and blocked work
 
-- Full suite occasionally times out under parallel load in `logging.test.ts` and `processes.test.ts`; both pass in isolation (see `KNOWN_ISSUES.md` KI-01).
-- Production metrics and production diagnosis remain unverified until an authorised deployment runs migrations and diagnostics with production `DATA_DIR`.
-- New provider integrations are blocked pending verified official documentation, credentials and permission.
+- Full suite occasionally times out under parallel load in `logging.test.ts`, `processes.test.ts`, `render.test.ts` or `sources/itjobs/client.test.ts`; affected files pass in isolation (see `KNOWN_ISSUES.md` KI-01).
+- Production metrics and production diagnosis remain unverified until an authorised deployment runs migrations (including additive 0009-0012) and diagnostics with production `DATA_DIR`.
+- Himalayas refresh is deliberately bounded to four search pages, two browse pages and eight per-job status checks per successful daily refresh, so older listings outside that window may not be discovered. All other new providers remain blocked/unverified or rejected.
 - Mailbox/alert automation is blocked pending a legitimate authorised mechanism and private user configuration.
-- Browser E2E covers manual details, application state, CV preview/archive/download and the four required viewports; dashboard/feedback and availability-editor checks from sessions 4-5 remain recorded browser validations, and other views (filters, import, full settings) are not automated yet.
+- Browser E2E covers manual details, application state, application checklist/cover-letter/state history, learning-plan aggregate panel, preference history/restore, CV preview/archive/download and the four required viewports; dashboard/feedback and availability-editor checks from sessions 4-5 remain recorded browser validations, and other views (filters, import, full settings) are not automated yet.
 - The local browser E2E requires a locally installed Playwright Chromium (or `CHROMIUM_PATH`) and a free loopback port.
 - Feedback signals are heuristic, derived on read and limited to role/skills/model/district from explicit decisions; they never change scores, statuses or exclusions (see `KNOWN_ISSUES.md` KI-12).
+- Preference history keeps only the newest 50 explicit preference snapshots; it is not an autosaved draft log and has no automatic matching/ordering effect (see `KNOWN_ISSUES.md` KI-13).
 - Legacy no-profile preference fallback remains 1.0 by design; review in a later matching increment if desired.
-- Telegram notifications and mailbox automation are not implemented; core operation does not depend on them.
+- Telegram notifications are optional aggregate daily summaries only, read configuration at worker startup and have no browser UI or real-time/per-vacancy alerts (see `KNOWN_ISSUES.md` KI-14). Mailbox automation beyond local `.eml` extraction is not implemented; core operation does not depend on either.
+- Cover-letter drafts are deterministic local template text without AI variants or automatic contact insertion; only two checklist items are manually tickable and state history records explicit PATCH transitions (see `KNOWN_ISSUES.md` KI-15).
+- The learning plan is an aggregate deterministic heuristic without personalised sequencing, course links or progress tracking; it never affects matching or rankings (see `KNOWN_ISSUES.md` KI-16).
 
 ## Immediate next priority
 
-Milestone 1, M4, the defined Milestone 5 tasks (M5-01, M5-02) and M9-03 are complete. Preference history from the Milestone 5 description is not started.
+Milestone 1, M4, all defined Milestone 5 tasks, M6-01, M7-02, M8-01, M9-01 through M9-03 and M2-01/M2-03 are complete.
 
-1. Optional next milestones as priorities allow: M6-01 optional Telegram notifications (disabled by default, mocked in tests, never required for core operation), M7-02 truthful cover-letter/checklist support, M8-01 aggregate skill gaps.
-2. Preference history from the Milestone 5 description remains not started; if chosen, keep it explicit and ordering-only without overriding hard exclusions.
-3. M2-01 provider documentation/permission audit only with verified official sources; do not implement new providers without permission.
-4. After any authorised deployment, run migrations and `npm run jobs:diagnose` with production `DATA_DIR`.
+1. No additional implementation task is currently unblocked in `TASKS.md`: M3-02 awaits a legitimate authorised mailbox/alert mechanism; M9-04 requires explicit deployment authorisation.
+2. For any authorised deployment, first verify a backup, stop API/worker, apply migrations 0009-0012, restart and run `npm run jobs:diagnose` with the intended `DATA_DIR`. No production access or migration has been performed.
+3. Do not add another provider without a new official audit. Future personalisation/application/learning changes must stay explicit/ordering/aggregate-only as applicable and never bypass hard exclusions, blocking gaps or unknown facts.
 
 ## Non-negotiable reminders
 

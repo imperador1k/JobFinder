@@ -309,3 +309,290 @@ Read `CURRENT_STATE.md`, `TASKS.md` and `NEXT_SESSION.md`. Milestone 1, M4 and M
 ### Next session
 
 Read `CURRENT_STATE.md`, `TASKS.md` and `NEXT_SESSION.md`. Milestone 1, M4, M5-01/M5-02 and M9-03 are complete; next choose an optional milestone (M6-01/M7-02/M8-01), Milestone 5 preference history, or the M2-01 provider audit if verified official sources are available. Do not touch production, commit, push or deploy without explicit authorisation.
+
+## 2026-12-23 - Session 7: M5-03 explicit preference history and restore
+
+### Starting point
+
+- Continued on branch `main` from commit `e332369 test: add reproducible local browser E2E validation` (which included M5-02 and M9-03); working tree was clean before M5-03 work.
+- Read repository instructions, current state, tasks, architecture notes and recent tests, then selected the remaining Milestone 5 deliverable (preference history) with an explicit-save/restore design.
+- No commit, push, merge, deployment, production access or migration of local `data/jobfinder.db` was performed.
+
+### Work completed
+
+- Added shared `preferenceHistoryEntrySchema` / `PreferenceHistoryEntry` in `packages/shared/src/discovery.ts` (strict id, savedAt, validated preferences).
+- Added additive Drizzle schema `preference_history` and migration `0009_preference_history.sql` (+ snapshot/journal metadata): `id` autoincrement, integer `saved_at`, `preferences` JSON object with check constraint, `(saved_at, id)` index. Legacy `discovery_settings` columns are not altered.
+- Updated `apps/server/src/modules/discovery/store.ts`:
+  - `setPreferences(db, p, savedAt = Date.now())` records a snapshot only when validated serialized preferences change, in the same immediate transaction as the settings update, pruning to newest 50 entries; identical saves deduplicate.
+  - `preferenceHistory(db, limit = PREFERENCE_HISTORY_LIMIT)` returns newest-first `PreferenceHistoryEntry[]`, defensively skips corrupt/unrecognized snapshots and handles limit <= 0.
+  - `restorePreferences(db, id, savedAt)` rejects unknown/corrupt ids without writes and reuses normal `setPreferences`, so matching rules and exclusions remain authoritative.
+- Added authenticated routes in `apps/server/src/http/discovery.route.ts`: `GET /api/v1/discovery/preferences/history` and `POST /api/v1/discovery/preferences/restore` with strict `{ id: positive int }`, fixed 400/404 messages with no input echo, existing host/origin/auth guards and response `{ ok: true, preferences }`.
+- Updated Preferences UI in `apps/web/src/forms.tsx`, `App.tsx` and `styles.css`: dialog fetches history, shows Europe/Lisbon date, controlled summary, current-version marker and explicit "Restaurar esta versão" button; App shows "Preferências restauradas."; dialog scrolls and history list stays responsive.
+- Extended `scripts/e2e-local.mjs`: saves commute 25 -> 35, verifies dedup/current marker, restores older 25 version, checks API state/history `[25, 35, 25]` and reload persistence, profile bytes unchanged, and Preferences dialog overflow at 375/390/768/1440 px.
+- Added tests: `store.test.ts` (+2: explicit change/dedup/restore preserving `not_recommended`, exclusion and blocking gap, retention/corrupt snapshots), `discovery.test.ts` (+1: auth/origin/strict validation/no-secret-echo/404/persistence), updated `privacy.test.ts` table/column assertion.
+- Updated docs: `CURRENT_STATE.md`, `TASKS.md` (M5-03 done, M9-01/M9-03), `NEXT_SESSION.md`, `TEST_REPORT.md`, `KNOWN_ISSUES.md` (KI-01/KI-05/KI-12/KI-13), `DECISIONS.md` (ADR-019), `MASTER_PLAN.md`, `docs/architecture/MATCHING.md`, `PRIVACY.md`, `OVERVIEW.md`.
+
+### Verification
+
+- Targeted: store + HTTP discovery 30 passed; privacy tests 26 passed; feedback/review/acceptance subsets passed.
+- `npm run build`: passed; 139 modules, JS 407.13 kB (122.56 kB gzip), CSS 7.98 kB (2.51 kB gzip), `postal-mime` 85.65 kB (30.35 kB gzip).
+- `npm run test:e2e`: passed, including preference history save/dedup/restore/persistence and four-viewport dialog checks, manual/application/CV flows unchanged.
+- Full `npm test -- --reporter=dot`: passed cleanly; 47 files, 1812 passed, 3 skipped, ~45.8 s. One intermediate full run hit the known `itjobs/client.test.ts` abort/request-count timing flake; isolated file passed 45 tests and full rerun clean.
+- `git diff --check`: clean.
+
+### Decisions
+
+- ADR-019: explicit preference history snapshots with normal-rule restore. Additive migration 0009, controlled validated preference JSON only, newest 50, deduplicated changed saves, explicit authenticated restore creating a new snapshot, no automatic matching/ordering/feedback effect, `MATCH_VERSION` stays 3.
+
+### Open items
+
+- Milestone 1, M4, all Milestone 5 tasks (M5-01/M5-02/M5-03) and M9-03 are complete.
+- Optional milestones (M6-01 Telegram, M7-02 cover letter/checklist, M8-01 aggregate skill gaps) remain not started.
+- M2 provider audit remains blocked on verified official documentation/permission.
+- Production diagnostics/migration (including additive 0009) remain unverified until authorised deployment; local old `data/jobfinder.db` remains untouched/unmigrated.
+- Browser E2E covers main flows; extend it when UI flows change.
+
+### Next session
+
+Read `CURRENT_STATE.md`, `TASKS.md` and `NEXT_SESSION.md`. Milestone 5 is complete; choose the next highest-priority unblocked task (optional M6-01/M7-02/M8-01 or M2-01 provider audit with verified sources). Do not touch production, commit, push or deploy without explicit authorisation.
+
+## 2026-12-23 - Session 8: M6-01 optional Telegram notifications
+
+### Starting point
+
+- Continued on branch `main` from commit `e332369 test: add reproducible local browser E2E validation`; preserved uncommitted M5-03 preference history changes.
+- Read repository instructions, config/startup/worker patterns, discovery review summary, schema/migrations, privacy docs and test conventions.
+- No commit, push, merge, deployment, production access, live Telegram request or migration of local `data/jobfinder.db` was performed.
+
+### Work completed
+
+- Added optional Telegram notification module `apps/server/src/modules/notifications/telegram.ts`:
+  - Disabled by default. Configuration comes from `TELEGRAM_ENABLED`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` and optional `TELEGRAM_DAILY_TIME` (default `07:00`) in the worker/CLI process environment, or from private `DATA_DIR/cv/.env.telegram` when no Telegram environment variable is set. Any Telegram environment variable takes precedence.
+  - Strict validation of the enabled flag, numeric bot token, numeric chat id and `HH:MM` time; invalid states return only fixed reason labels and never echo tokens/chat ids.
+  - Daily message is built only from aggregate `ReviewSummary` counts and fixed labels (no titles, descriptions, contacts, profile fields or provider data).
+  - Sends one plain-text POST to the fixed Telegram `sendMessage` endpoint with an 8-second timeout, no redirects, strict `{ ok: true }` response validation and all errors contained as `false`; credentials are never stored in SQLite or logged.
+  - Added singleton `telegram_state` table (additive migration `0010_telegram_state.sql` + Drizzle snapshot/journal): only `id`, `last_sent_at`, `last_attempt_at` and `attempts`, with singleton and non-negative checks. No secret or candidate column.
+  - At most one daily summary per Europe/Lisbon day after the scheduled time; atomic immediate-transaction claim prevents concurrent duplicate sends; failures retry at most three times per day, at least 15 minutes apart, then stop until the next Lisbon day. Successful delivery resets attempts.
+- Added `npm run telegram:check` (`apps/server/src/telegram-check.main.ts`): validates private configuration and sends one fixed test message; reports disabled/invalid/sent/failed with fixed messages and never prints credentials. No `.env` file is loaded for Telegram.
+- Worker integration: `worker.main.ts` passes `config.dataDir`; `runWorker` loads Telegram config once at startup (disabled when no `dataDir`), reports invalid configuration with a fixed warning reason and continues, and sends notifications after discovery/analysis work with failure isolation and fixed log labels only.
+- Updated `.env.example` with reference Telegram variables and explicit no-secrets/private-file guidance.
+- Added tests:
+  - `telegram.test.ts` (11 tests): disabled by default and explicit validation/precedence; invalid enabled/token/chat/time values rejected without echo; fixed aggregate message; fixed endpoint/timeout/redirect/validation and contained failures; once-per-day sending, timestamps-only row, fixed payload without vacancy/source data and daily-time-change guard; bounded retries and next-day reset; concurrent send claims only once; CLI check disabled/invalid/sent/failed without secrets.
+  - `worker.test.ts` (+3 tests): disabled default makes no network call; enabled mocked fetch sends the daily aggregate summary and worker keeps running without token/chat in logs; invalid config warns and never calls network.
+  - `privacy.test.ts`: migrated table list includes `telegram_state` and asserts its columns are exactly `id`, `last_sent_at`, `last_attempt_at`, `attempts`.
+- Updated persistent docs: `CURRENT_STATE.md`, `TASKS.md` (M6-01 done, M9-01 counts), `NEXT_SESSION.md`, `TEST_REPORT.md`, `KNOWN_ISSUES.md` (KI-09 updated, KI-14 added), `DECISIONS.md` (ADR-020), `MASTER_PLAN.md`, `AGENTS.md`, `README.md`, `.env.example`, `docs/development/DEPLOYMENT.md`, `docs/architecture/OVERVIEW.md` and `docs/architecture/PRIVACY.md`.
+
+### Verification
+
+- Targeted: `telegram.test.ts`, `worker.test.ts`, `privacy.test.ts` passed (3 files, 45 tests).
+- Full `npm test -- --reporter=dot`: passed cleanly on two runs; 48 files, 1826 passed, 3 skipped, ~43.5 s then ~27.4 s.
+- `npm run build`: passed; 139 modules, JS 407.13 kB (122.56 kB gzip), CSS 7.98 kB (2.51 kB gzip), `postal-mime` 85.65 kB (30.35 kB gzip).
+- `npm run test:e2e`: passed unchanged synthetic browser flows (manual details, application state, preference history/restore, CV preview/approve/download, four viewports, no console/page errors).
+- `git diff --check`: clean.
+
+### Decisions
+
+- ADR-020: optional Telegram daily aggregate notifications with private configuration. Disabled unless explicitly enabled; private env/file config precedence; fixed aggregate-only payload; fixed endpoint/timeout/validation; additive `telegram_state` migration 0010 storing only timestamps/attempt counters; atomic daily claim; max three retries per day 15 minutes apart; worker failure isolation; no browser/API exposure or credential logging; tests mock `fetch`.
+
+### Open items
+
+- Milestone 1, M4, all Milestone 5 tasks (M5-01/M5-02/M5-03), M6-01 and M9-03 are complete.
+- Optional milestones M7-02 truthful cover-letter/application checklist and M8-01 aggregate learnable skill gaps remain not started.
+- M2 provider audit remains blocked on verified official documentation/permission.
+- Production diagnostics/migration (including additive 0009 and 0010) remain unverified until authorised deployment; local old `data/jobfinder.db` remains untouched/unmigrated.
+- Telegram notifications are aggregate daily summaries only, read configuration at worker startup and have no browser UI or real-time/per-vacancy alerts (KI-14).
+- Browser E2E covers main flows; extend it when UI flows change.
+
+### Next session
+
+Read `CURRENT_STATE.md`, `TASKS.md` and `NEXT_SESSION.md`. Milestone 5 and M6-01 are complete; choose the next highest-priority unblocked task (optional M7-02/M8-01 or M2-01 provider audit with verified official sources). Do not touch production, commit, push or deploy without explicit authorisation.
+
+## 2026-12-23 - Session 9: M7-02 truthful application checklist, status history and cover-letter drafts
+
+### Starting point
+
+- Continued on branch `main` from commit `e332369 test: add reproducible local browser E2E validation`; preserved uncommitted M5-03 preference history and M6-01 Telegram changes.
+- Read repository instructions, current docs, shared discovery/candidate contracts, schema/migrations, discovery store/routes, CV content patterns, web card patterns and E2E harness.
+- No commit, push, merge, deployment, production access, live provider/Telegram/Groq call or migration of local `data/jobfinder.db` was performed.
+
+### Work completed
+
+- Extended `packages/shared/src/discovery.ts` with strict application contracts: `APPLICATION_MANUAL_CHECKS`, `APPLICATION_CHECKLIST_IDS`, `applicationChecklistEntrySchema`/`ApplicationChecklistEntry`, `applicationStateHistoryEntrySchema`/`ApplicationStateHistoryEntry`, `coverLetterDraftSchema`/`CoverLetterDraft`, and optional `Opportunity.checklist`/`stateHistory`. Final schema bounds were relaxed to 12000 chars/100 evidence/100 gaps for larger approved profiles (re-verified with build, targeted tests, full suite and E2E).
+- Added additive Drizzle tables and migration `0011_application_tracking.sql` (+ snapshot/journal metadata):
+  - `application_state_history`: `id`, `opportunity_key` (FK cascade), controlled `state`, `changed_at`, `(opportunity_key, changed_at, id)` index and state check.
+  - `application_checklist`: composite key `(opportunity_key, item)`, controlled manual item check, `checked_at`, FK cascade.
+  - Stores only keys, controlled codes and timestamps; no notes, profile fields or vacancy content.
+- Added `apps/server/src/modules/discovery/application.ts` (`buildApplicationChecklist`): derives conditions (done only for confirmed compatible `recommended`/`good_match`; blocked for exclusions/closed), CV (approved archived version) and applied (`state === 'applied'`) plus explicit manual ticks. Does not affect matching.
+- Updated `apps/server/src/modules/discovery/store.ts`: `inbox()` batch-loads manual ticks and state history newest-first and exposes derived checklist/history; added `setChecklistItem()` (immediate transaction, idempotent insert/delete, false for unknown vacancy) and `recordStateChange()`.
+- Updated `apps/server/src/http/discovery.route.ts`:
+  - `PATCH /api/v1/discovery/checklist` strict `{ ref, item, done }`, existing auth/host/origin guards, 400 fixed message, 404 unknown vacancy, `{ ok: true }`.
+  - `PATCH /api/v1/discovery/item` appends state history only when state changes.
+  - `POST /api/v1/discovery/cover-letter` strict `{ ref }`, 404 unknown vacancy, 422 fixed messages for missing/malformed profile or unknown role; reads private profile read-only and returns draft with `no-store`.
+- Added `apps/server/src/modules/cv/cover-letter.ts`: deterministic Portuguese draft using only controlled vacancy facts and CV-visible approved profile entries (skills `includeInCv`, public projects/experience `includeInCv`); accurate category wording; cites only evidenced skills; lists gaps separately; omits contact details, private/non-CV entries and original descriptions; not persisted. Extracted `vacancyGapMessages()` in `content.ts` for CV gap reuse.
+- Added web `apps/web/src/Application.tsx` and integrated it in card actions: collapsible manual application panel with checklist toggles, blocked warning, cover-letter generation/edit/copy/download `.txt`, evidenced skills/gaps and manual-review/no-submission wording, and state history; responsive styles in `styles.css`.
+- Added/updated tests:
+  - `cover-letter.test.ts` (4 tests) and `application.test.ts` (2 tests).
+  - `store.test.ts` (+2 tests): checklist derivation/persistence/clear/unknown and newest-first state history without matching changes.
+  - `discovery.test.ts` (+2 tests): checklist/state history auth/strict validation/no secret echo/persistence/matching unchanged; cover-letter auth/strict validation/missing & malformed profile/unknown role/gaps/no contact details/profile unchanged/no storage.
+  - `privacy.test.ts`: exact table/column assertions for the two new tables.
+  - `scripts/e2e-local.mjs`: checklist tick persistence, cover-letter generation/edit/download and profile immutability, state history transitions, four-viewport checklist metrics.
+- Updated persistent docs: `CURRENT_STATE.md`, `TASKS.md`, `NEXT_SESSION.md`, `TEST_REPORT.md`, `KNOWN_ISSUES.md` (KI-01/KI-05 updates, KI-15), `DECISIONS.md` (ADR-021), `MASTER_PLAN.md`, `README.md`, `docs/development/DEPLOYMENT.md`, `docs/architecture/OVERVIEW.md`, `DISCOVERY.md`, `MATCHING.md`, `PRIVACY.md`, and this session log.
+
+### Verification
+
+- Targeted: `application.test.ts`, `cover-letter.test.ts`, `discovery.test.ts`, `store.test.ts`, `privacy.test.ts` passed (5 files, 66 tests).
+- `npm run build`: passed; 140 modules, JS 412.94 kB (123.97 kB gzip), CSS 8.63 kB (2.61 kB gzip), `postal-mime` chunk 85.65 kB (30.35 kB gzip).
+- `npm run test:e2e`: passed with new application checklist/cover-letter/state history flows and four viewports; profile bytes unchanged, no console/page errors.
+- Full `npm test -- --reporter=dot`: passed cleanly twice; 50 files, 1836 passed, 3 skipped (~43.1 s, then ~45.4 s on the final rerun after the cover-letter schema-bound adjustment). One intermediate full run hit known KI-01 flakes (`processes.test.ts` ECONNREFUSED and `render.test.ts` 90 s timeout under parallel load); affected files passed in isolation and the full reruns passed cleanly.
+- `git diff --check`: clean.
+
+### Decisions
+
+- ADR-021: truthful local application preparation without automatic submission. Additive migration 0011 stores only controlled checklist ticks/state history; checklist conditions derive from confirmed compatible evaluation; cover-letter drafts are deterministic, CV-visible-profile/controlled-vacancy grounded, omit contact details and unevidenced claims, list gaps separately, are not persisted and never auto-submit; manual-only UI with explicit wording.
+
+### Open items
+
+- Milestone 1, M4, all Milestone 5 tasks (M5-01/M5-02/M5-03), M6-01, M7-02 and M9-03 are complete.
+- Optional M8-01 aggregate learnable skill gaps remains not started; M2-01 provider audit remains blocked on verified official documentation/permission.
+- Production diagnostics/migration (including additive 0009, 0010 and 0011) remain unverified until authorised deployment; local old `data/jobfinder.db` remains untouched/unmigrated.
+- Cover-letter drafts are deterministic template text without AI variants or automatic contact insertion; only two checklist items are manually tickable; state history records explicit PATCH transitions (KI-15).
+- Browser E2E covers main flows including application preparation; extend it when UI flows change.
+
+### Next session
+
+Read `CURRENT_STATE.md`, `TASKS.md` and `NEXT_SESSION.md`. Milestone 5, M6-01 and M7-02 are complete; choose the next highest-priority unblocked task (M8-01 aggregate learnable skill gaps or M2-01 provider audit with verified official sources). Do not touch production, commit, push or deploy without explicit authorisation.
+
+## 2026-12-23 - Session 10: M8-01 aggregate learnable skill gaps
+
+### Starting point
+
+- Continued on branch `main` from commit `e332369 test: add reproducible local browser E2E validation`; preserved uncommitted M5-03 preference history, M6-01 optional Telegram and M7-02 application preparation changes.
+- Read repository instructions, current state, tasks, shared discovery/taxonomy/candidate contracts, discovery store/routes/review/feedback/match, CV content helpers, web dashboard/sidebar and the synthetic E2E harness.
+- No commit, push, merge, deployment, production access, live provider/Telegram/Groq call or migration of local `data/jobfinder.db` was performed.
+
+### Work completed
+
+- Extended `packages/shared/src/discovery.ts` with strict aggregate learning-plan contracts: `HARD_EXCLUSION_CATEGORIES`, `HardExclusionCategory`, `learnableSkillGapSchema`/`LearnableSkillGap`, `hardExclusionCountSchema`/`HardExclusionCount`, `skillGapsSummarySchema`/`SkillGapsSummary` and `Inbox.skillGaps`.
+- Added `apps/server/src/modules/discovery/gaps.ts`:
+  - `summarizeSkillGaps(items, preferences, evidence)` derives gaps on every read; no table, migration or stored state.
+  - Relevant opportunities are open (`!closedAt`), not ignored, not excluded and without `match.exclusions`, with a known role in `preferences.roles`.
+  - Confirmed hard exclusions (stored items with excluded status or exclusions) are reported separately by fixed category (deduplicated per opportunity; unknown reasons map to `OTHER`) and never contribute learnable gaps.
+  - With approved profile evidence, evidenced skills are matching profile skills (`evidence.skills`) plus public CV-visible project/experience tags (`evidence.projectSkills`); missing controlled `details.skills` are aggregated across relevant opportunities, sorted by count descending then skill code, capped at 20, with `techLabel()` labels, fixed `Estudar e praticar <label>` topics and integer share percentages. Without evidence, `profileAvailable` is false and `learnable` is empty.
+  - Strict schema parse; output contains only controlled codes/labels/topics, bounded counts and shares.
+- Wired `inbox()` in `apps/server/src/modules/discovery/store.ts` to return `skillGaps: summarizeSkillGaps(items, p, evidence)` after feedback. `evaluate()`, match objects, ranking, feedback, application data and `MATCH_VERSION` (stays 3) are unchanged; the 40 acceptance scenarios are untouched.
+- Added dashboard sidebar panel in `apps/web/src/App.tsx` and styles in `styles.css`: collapsible "PLANO DE APRENDIZAGEM" showing aggregate relevant count, learnable themes/counts/percentages, separate confirmed-exclusion counts by category, profile-unavailable and no-gap messages, plus explicit wording that it only suggests study topics, is not an employment guarantee and does not change scores or exclusions.
+- Added/updated tests:
+  - `gaps.test.ts` (3 tests): relevant/hard-exclusion separation, profile/project evidence and no-profile behavior, bounded deterministic ordering.
+  - `store.test.ts` (+1 test, now 13): on-read aggregation, ignore/state change without altering matches or storing profile data, unpaid hard exclusion separation.
+  - `discovery.test.ts` (+1 test): aggregate-only schema, `no-store`, profile grounding, no personal fields in response/logs/database.
+  - `scripts/e2e-local.mjs`: added synthetic unpaid excluded vacancy and controlled skills, learning-plan assertions before and after ignoring a vacancy, and one-gap/one-exclusion layout checks at 375/390/768/1440 px without console/page errors.
+- Updated persistent docs: `CURRENT_STATE.md`, `TASKS.md` (M8-01 done, M9-01/M9-03), `NEXT_SESSION.md`, `TEST_REPORT.md`, `KNOWN_ISSUES.md` (KI-01/KI-05 updates, KI-16), `DECISIONS.md` (ADR-022), `MASTER_PLAN.md`, `README.md`, `docs/architecture/OVERVIEW.md`, `DISCOVERY.md`, `MATCHING.md`, `PRIVACY.md` and this session log.
+
+### Verification
+
+- Targeted: `gaps.test.ts`, `store.test.ts`, `discovery.test.ts`, `acceptance.test.ts` passed (4 files, 79 tests).
+- `npm run build`: passed; 140 modules, JS 415.70 kB (124.81 kB gzip), CSS 8.98 kB (2.68 kB gzip), `postal-mime` chunk 85.65 kB (30.35 kB gzip).
+- `npm run test:e2e`: passed with new learning-plan assertions and four-viewport layout checks; no console/page errors and profile bytes unchanged.
+- Full `npm test -- --reporter=dot`: passed cleanly twice; 51 files, 1841 passed, 3 skipped (~42.5 s and ~47.7 s). Two intermediate full runs hit known KI-01 flakes: `sources/itjobs/client.test.ts` timing (isolated 45 passed), then after the final UI wording clarification `logging.test.ts` timeout plus `processes.test.ts` `ECONNREFUSED` (isolated 51 passed, 3 skipped); affected-file checks and full reruns passed cleanly.
+- `git diff --check`: clean.
+
+### Decisions
+
+- ADR-022: aggregate learnable skill gaps derived on read without automatic matching effect. Strict shared contracts, read-derived `summarizeSkillGaps()` from controlled codes and approved matching/project evidence, separate hard-exclusion counts by category, bounded deterministic labels/topics/counts/share, no migration/storage, no matching/ranking/feedback/application effect, truthful manual-only UI wording.
+
+### Open items
+
+- Milestone 1, M4, all Milestone 5 tasks (M5-01/M5-02/M5-03), M6-01, M7-02, M8-01 and M9-03 are complete.
+- M2-01 provider audit remains blocked on verified official documentation/permission.
+- Production diagnostics/migration (including additive 0009, 0010 and 0011) remain unverified until authorised deployment; local old `data/jobfinder.db` remains untouched/unmigrated. M8-01 adds no migration.
+- Learning plan is aggregate deterministic guidance without personalised sequencing, course links or progress tracking (KI-16).
+- Browser E2E covers main flows including the learning-plan panel; extend it when UI flows change.
+
+### Next session
+
+Read `CURRENT_STATE.md`, `TASKS.md` and `NEXT_SESSION.md`. Milestone 5, M6-01, M7-02, M8-01 and M9-03 are complete; choose the next highest-priority unblocked task (M2-01 provider audit with verified official sources). Do not touch production, commit, push or deploy without explicit authorisation.
+
+## 2026-12-26 - Session 11: M2-01 provider permission and official documentation audit
+
+### Starting point
+
+- Continued on branch `main` from commit `e332369 test: add reproducible local browser E2E validation`; preserved uncommitted M5-03 preference history, M6-01 optional Telegram, M7-02 application preparation and M8-01 aggregate learnable skill-gap changes.
+- Read repository instructions, current state, tasks, provider docs, architecture notes and recent session history.
+- No commit, push, merge, deployment, production access, live provider credentials/quota, job import or migration of local `data/jobfinder.db` was performed.
+
+### Work completed
+
+- Completed M2-01 using official provider documentation and terms only (no third-party summaries or unofficial APIs as authority).
+- Reviewed and recorded current official findings for:
+  - Himalayas: public JSON API with `/jobs/api` browse, `/jobs/api/search` filters and single-job status lookup; no key required/optional free key; terms clauses 113 and 30A permit personal and commercial integrations with conditions (API `applicationLink`, visible source credit/link, own app only/no third-party passing, cache/remove expired, private server-side keys); keyed rate limits 60/min + 10,000/UTC day; unkeyed shared public allowance. Audit passed for a future adapter under conditions.
+  - Adzuna: official `/v1/api/jobs/{country}/search/{page}` with `app_id`/`app_key`; personal job search permitted, but commercial licence needed for behind-login/paywall listings, full descriptions, published derived figures, commercial analysis and other uses; live refresh/closed-job removal and attribution required; plan limits in account. Conditional, not approved.
+  - Remote OK: public JSON endpoint and embedded API terms require follow link back/source mention and no logo without permission; official sources reviewed did not state rate limits, storage/expiry rules or formal schema. Not fully verified.
+  - We Work Remotely: official API terms prohibit competing job-search/board use, require Apply routing through weworkremotely.com and explicitly prohibit scraping/copying/saving/storing data. Rejected for persistent local storage.
+  - EURES: legal notice permits re-use with ELA source acknowledgment and prohibits logo use; no official public API/feed docs or automated permission verified. Not ready.
+  - Lever: public published-postings GET docs (modes json/iframe/html, employer-specific site slug, no GET key, published jobs may be scraped by third parties); POST applications keyed/rate-limited; GET rate limits, attribution/storage/expiry and customer TOS third-party restrictions unresolved. Not approved.
+  - Recruitee: Careers Site API requires per-company user-scoped `X-Careers-Sites-Token` (deadline 2027-02-10) for `/offers` endpoints; XML feed is job-board partner scoped and not covered by token. Not ready.
+  - The Muse: old API docs URL no longer serves current API docs; no current official public API docs verified. Not ready.
+  - Landing.Jobs: terms prohibit copying/storing/scraping/republishing platform material except browser cache; no official public API verified. Rejected.
+  - Workable, Teamtailor, Personio, SAP SuccessFactors, BambooHR, Workday: official materials describe customer/employer ATS or own-site XML feeds, not a general public candidate feed with permission; not ready.
+  - IEFP, Expresso Emprego, Sapo Emprego, Empregos Online and university portals: no official public API/feed/automated permission verified; keep manual links/search shortcuts.
+- Updated `docs/development/PROVIDERS.md` and `docs/discovery-providers.md` with the audit matrix, per-provider findings, decisions and official source links.
+- Recorded ADR-023 (M2-01 audit and Himalayas-only M2-03 scope).
+- Updated `docs/development/TASKS.md` (M2-01 done; M2-03 next, scoped to Himalayas under ADR-023), `CURRENT_STATE.md`, `NEXT_SESSION.md`, `TEST_REPORT.md`, `KNOWN_ISSUES.md` (KI-04), `MASTER_PLAN.md` and `docs/architecture/DISCOVERY.md`. No source code or tests changed; no provider adapter was implemented; ITJobs remains paused.
+
+### Verification
+
+- Documentation-only increment: official provider docs/terms fetched read-only on 2026-12-26; no live provider API calls with credentials, no job imports, no Groq/Telegram quota and no production access.
+- No source or test files changed, so build, Vitest and browser E2E were not rerun; latest code results remain session 10 (51 files, 1841 passed, 3 skipped; build and E2E passed).
+- `git diff --check`: clean after the documentation patch.
+
+### Decisions
+
+- ADR-023: M2-01 official-source audit completed; Himalayas is the only provider approved for a future M2-03 adapter under strict official conditions (API `applicationLink`, visible source credit/link, expiry/removal, private optional key, rate limits, controlled-facts-only storage, offline synthetic tests). Adzuna conditional; We Work Remotely and Landing.Jobs rejected for persistent local storage; other candidates unverified/not ready. No provider implemented; ITJobs remains paused.
+
+### Open items
+
+- M2-03 is next and scoped to the Himalayas adapter only under ADR-023 conditions; all other new providers require a new official audit/ADR.
+- M3-02 mailbox/alert automation remains blocked pending a legitimate authorised mechanism and private user configuration.
+- M9-04 authorised deployment remains blocked pending explicit user authorisation; production diagnostics and additive migrations 0009, 0010 and 0011 remain pending an authorised deployment. Local old `data/jobfinder.db` remains untouched/unmigrated.
+- Uncommitted M5-03, M6-01, M7-02, M8-01 and documentation changes remain in the working tree; no commit was made.
+
+### Next session
+
+Read `CURRENT_STATE.md`, `TASKS.md` and `NEXT_SESSION.md`. Implement M2-03 for Himalayas only under ADR-023 conditions with offline deterministic tests and privacy checks, or choose the next highest-priority unblocked task. Do not add other providers without a new official audit; keep ITJobs paused. Do not commit, push, deploy or migrate without explicit authorisation.
+
+## 2026-12-26 — Session 12: M2-03 Himalayas provider adapter
+
+### Starting point
+
+- Continued on branch `main` from `e332369 test: add reproducible local browser E2E validation`; preserved the extensive pre-existing uncommitted M5-03, M6-01, M7-02, M8-01 and provider-audit changes.
+- The task register still marked M2-03 as `next`, while the worktree already contained the Himalayas adapter, migration 0012, integration tests and visible source attribution. Reviewed these changes against ADR-023 before updating task status.
+- No production server, live provider credentials/quota, old local database, commit, push, merge or deployment was accessed/used.
+
+### Work completed
+
+- Verified the official public Himalayas search, browse and per-job status adapter, optional server-side key, bounded retry/backoff, 24-hour successful-poll spacing, four search-page/two browse-page/eight status-check budget, and provider failure isolation.
+- Verified extraction only keeps controlled vacancy facts, dates and validated official API `applicationLink`; descriptions, company marketing content and raw responses are discarded. Expired feed items are excluded; missing tracked listings receive bounded status checks; confirmed closed/not-found records preserve manual details, state and application tracking.
+- Verified visible Himalayas source attribution and the validated API application link are used in the dashboard; no listings are passed to third parties.
+- Verified additive migration 0012 and mocked/synthetic privacy, rate-limit, expiry and preservation tests. Updated M2-03/M9 status, ADR-024, provider/architecture/deployment docs, README, test report, current state and next-session guidance. No queue architecture was rewritten.
+
+### Verification
+
+- Focused: 9 files, 136 passed (`himalayas`, boards/feeds, discovery store/routes, worker, ingestion privacy, links and database/migrations).
+- `npm run build`: passed; TypeScript build plus production Vite bundle (140 modules).
+- `npm test -- --reporter=dot --maxWorkers=2`: passed; 52 files, 1862 passed, 3 skipped.
+- `npm run test:e2e`: passed using temporary synthetic data, including application tracking and 375/390/768/1440 px layouts with no browser console/page errors.
+- No live Himalayas calls, production access, database migration, commit, push, merge or deployment.
+
+### Decisions
+
+- ADR-024 records the implementation boundary and bounded refresh policy. M2-03 is complete; no additional provider is approved. ITJobs remains paused.
+
+### Open items
+
+- M3-02 mailbox/alert automation is blocked pending a legitimate authorised mechanism and private configuration.
+- M9-04 deployment remains blocked pending explicit authorisation; migrations 0009-0012 and production diagnostics await an authorised, backed-up deployment. The old local `data/jobfinder.db` remains untouched.
+- The worktree still contains uncommitted changes from earlier milestones; no commit was made.
+
+### Next session
+
+Read `CURRENT_STATE.md`, `TASKS.md` and `NEXT_SESSION.md`. No implementation task is currently unblocked. Do not access production or migrate/deploy without explicit authorisation and a verified backup; keep ITJobs paused and do not add another provider without a new official audit.

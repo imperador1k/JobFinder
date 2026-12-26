@@ -338,6 +338,16 @@ export function profileEvidence(profile: CandidateProfileType, code: string): bo
   );
 }
 
+/** Vacancy skills without approved-profile evidence, phrased for CV/carta explanations. */
+export function vacancyGapMessages(
+  profile: CandidateProfileType,
+  details: Pick<Details, 'skills'>,
+): string[] {
+  return [...new Set(details.skills)]
+    .filter((code) => !profileEvidence(profile, code))
+    .map((code) => `${techLabel(code)}: requisito da vaga sem evidência no perfil aprovado; não foi incluído.`);
+}
+
 export function buildCvContent(
   profile: CandidateProfileType,
   details: Pick<Details, 'role' | 'skills'>,
@@ -381,9 +391,7 @@ export function buildCvContent(
     languages: languageRows(profile),
   };
 
-  const gaps = [...new Set(details.skills)]
-    .filter((code) => !profileEvidence(profile, code))
-    .map((code) => `${techLabel(code)}: requisito da vaga sem evidência no perfil aprovado; não foi incluído.`);
+  const gaps = vacancyGapMessages(profile, details);
 
   const notes = [...(options.notes ?? [])];
   if (details.role && !profileEvidence(profile, details.role)) {

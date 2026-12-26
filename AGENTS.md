@@ -50,6 +50,7 @@ $env:Path = "$env:LOCALAPPDATA\JobFinder\node-v24.24.0-win-x64;$env:Path"
 | `npm run jobs:diagnose` | Read-only privacy-safe diagnosis; supports `-- --json` |
 | `npm run db:backup` | Create and verify a SQLite backup |
 | `npm run groq:check` | Optional explicit Groq connectivity check |
+| `npm run telegram:check` | Optional explicit Telegram configuration check and fixed test message |
 
 Run targeted tests after each increment and the full suite at milestones. Never remove failing tests or weaken assertions.
 

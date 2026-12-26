@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { type Database, openDatabase, writeTransaction } from '../../database/client.ts';
+import { himalayas } from '../discovery/feeds.ts';
+import { inbox, insert } from '../discovery/store.ts';
 import { runMigrations } from '../../database/migrations.ts';
 import { createLogger } from '../../logging.ts';
 import { canonicalUrl, type Listing } from '../facts/facts.ts';
@@ -255,8 +257,27 @@ describe('the database holds only allowed values', () => {
     ]);
     const tables = db.sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").pluck().all();
     expect(tables).toEqual([
-      '__drizzle_migrations', 'analysis_queue_settings', 'cv_versions', 'discovery_settings', 'job_listings', 'jobs',
-      'opportunities', 'opportunity_analyses', 'process_heartbeats', 'source_syncs',
+      '__drizzle_migrations', 'analysis_queue_settings', 'application_checklist', 'application_state_history',
+      'cv_versions', 'discovery_settings', 'job_listings', 'jobs', 'opportunities', 'opportunity_analyses',
+      'preference_history', 'process_heartbeats', 'source_syncs', 'telegram_state',
+    ]);
+    const preferenceColumns = db.sqlite.prepare("SELECT name FROM pragma_table_info('preference_history')").pluck().all();
+    expect(preferenceColumns).toEqual(['id', 'saved_at', 'preferences']);
+    const telegramColumns = db.sqlite.prepare("SELECT name FROM pragma_table_info('telegram_state')").pluck().all();
+    expect(telegramColumns).toEqual(['id', 'last_sent_at', 'last_attempt_at', 'attempts']);
+    const checklistColumns = db.sqlite.prepare("SELECT name FROM pragma_table_info('application_checklist')").pluck().all();
+    expect(checklistColumns).toEqual(['opportunity_key', 'item', 'checked_at']);
+    const stateHistoryColumns = db.sqlite.prepare("SELECT name FROM pragma_table_info('application_state_history')").pluck().all();
+    expect(stateHistoryColumns).toEqual(['id', 'opportunity_key', 'state', 'changed_at']);
+    const opportunityColumns = db.sqlite.prepare("SELECT name FROM pragma_table_info('opportunities')").pluck().all();
+    expect(opportunityColumns).toEqual([
+      'key', 'details', 'state', 'added', 'published', 'jobicy_url', 'application_url',
+      'verified_at', 'closed_at', 'expires_at',
+    ]);
+    const discoveryColumns = db.sqlite.prepare("SELECT name FROM pragma_table_info('discovery_settings')").pluck().all();
+    expect(discoveryColumns).toEqual([
+      'id', 'preferences', 'report', 'lease_until', 'jobicy_checked', 'remotive_checked',
+      'daily_completed_at', 'himalayas_checked',
     ]);
   });
 
@@ -299,4 +320,44 @@ describe('the database holds only allowed values', () => {
     await runImport();
     expect(() => db.sqlite.exec(`UPDATE job_listings SET ${column} = ${value}`)).toThrow(/CHECK constraint failed/);
   });
+});
+
+test('Himalayas stores only controlled facts, links and timestamps, never provider text or keys', () => {
+  const marker = MARKER + '-himalayas';
+  const at = Date.parse('2026-12-10T08:00:00Z');
+  const [lead] = himalayas(
+    {
+      updatedAt: Math.floor(at / 1000),
+      offset: 0,
+      limit: 20,
+      totalCount: 1,
+      jobs: [
+        {
+          title: 'Junior Linux Engineer ' + NAMES[0] + ' ' + marker,
+          companySlug: 'acme',
+          employmentType: 'Full Time',
+          seniority: ['Entry-level'],
+          locationRestrictions: [],
+          pubDate: Math.floor(Date.parse('2026-12-01T00:00:00Z') / 1000),
+          expiryDate: Math.floor(Date.parse('2026-12-20T00:00:00Z') / 1000),
+          applicationLink:
+            'https://himalayas.app/companies/acme/jobs/junior-linux-engineer?utm_source=api',
+          guid: 'https://himalayas.app/companies/acme/jobs/junior-linux-engineer',
+          excerpt: NAMES[1] + ' ' + marker,
+          companyName: NAMES[2] + ' Unipessoal',
+          companyLogo: 'https://example.com/' + NAMES[3],
+          description: '<p>' + NAMES[4] + ' ' + marker + '</p><p>mailto:brizida.quaresma@example.com</p>',
+          categories: [NAMES[0]],
+          parentCategories: [marker],
+        },
+      ],
+    },
+    at,
+  );
+  expect(lead).toBeDefined();
+  writeTransaction(db, () => insert(db, [lead!], at));
+  const inboxText = JSON.stringify(inbox(db, undefined, at + 1));
+  expectNoneOf(inboxText);
+  expectNoneOf(JSON.stringify(lead));
+  expectNoneOf(databaseBytes());
 });

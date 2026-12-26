@@ -24,6 +24,7 @@
     "jobs:diagnose": "tsc -b && node --env-file-if-exists=.env apps/server/dist/diagnose.main.js",
     "groq:setup": "tsc -b && node apps/server/dist/groq.main.js setup",
     "groq:check": "tsc -b && node apps/server/dist/groq.main.js check",
+    "telegram:check": "tsc -b && node apps/server/dist/telegram-check.main.js",
     "db:backup": "tsc -b && node apps/server/dist/backup.main.js",
     "cv": "tsc -b && node apps/server/dist/cv.main.js"
   },

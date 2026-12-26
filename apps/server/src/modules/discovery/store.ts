@@ -10,20 +10,35 @@ import {
   preferencesSchema,
   referenceSchema,
   states,
+  type ApplicationManualCheck,
+  type ApplicationStateHistoryEntry,
   type Inbox,
+  type PreferenceHistoryEntry,
   type Preferences,
   type Reference,
   type Report,
+  type State,
 } from '@jobfinder/shared';
-import { desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, lt } from 'drizzle-orm';
 import { z } from 'zod';
 import { writeTransaction, type Database } from '../../database/client.ts';
-import { discoverySettings as settings, cvVersions, opportunities, opportunityAnalyses } from '../../database/schema.ts';
+import {
+  applicationChecklist as checklistRows,
+  applicationStateHistory as stateHistoryRows,
+  discoverySettings as settings,
+  cvVersions,
+  opportunities,
+  opportunityAnalyses,
+  preferenceHistory as history,
+} from '../../database/schema.ts';
+import { buildApplicationChecklist } from './application.ts';
 import { evaluate } from './match.ts';
-import { fetchBoard, type Lead } from './boards.ts';
+import { fetchBoard, type BoardLoadContext, type Lead, type TrackedHimalayas } from './boards.ts';
+import { HIMALAYAS_REFRESH_MS } from './himalayas.ts';
 import { analysisSummary, enqueueAnalysis } from './analysis-queue.ts';
 import { isStaleAnalysis, summarizeReview } from './review.ts';
 import { applyFeedback } from './feedback.ts';
+import { summarizeSkillGaps } from './gaps.ts';
 
 export const keyOf = ({ source, id }: Reference) => source + ':' + id;
 const config = (db: Database) => db.orm.select().from(settings).get();
@@ -95,6 +110,22 @@ export function inbox(db: Database, candidate?: CandidateProfile, now = Date.now
     versions.push(metadata);
     history.set(key, versions);
   }
+  const manualTicks = new Map<string, { item: ApplicationManualCheck; checkedAt: number }[]>();
+  for (const row of db.orm.select().from(checklistRows).all()) {
+    const ticks = manualTicks.get(row.opportunityKey) ?? [];
+    ticks.push({ item: row.item, checkedAt: row.checkedAt });
+    manualTicks.set(row.opportunityKey, ticks);
+  }
+  const recordedStates = new Map<string, ApplicationStateHistoryEntry[]>();
+  for (const row of db.orm
+    .select()
+    .from(stateHistoryRows)
+    .orderBy(desc(stateHistoryRows.changedAt), desc(stateHistoryRows.id))
+    .all()) {
+    const entries = recordedStates.get(row.opportunityKey) ?? [];
+    entries.push({ state: row.state, at: row.changedAt });
+    recordedStates.set(row.opportunityKey, entries);
+  }
   const baseItems = db.orm
     .select()
     .from(opportunities)
@@ -106,17 +137,31 @@ export function inbox(db: Database, candidate?: CandidateProfile, now = Date.now
         ...referenceSchema.parse({ source, id }),
         ...(source === 'Jobicy' && validJobicyUrl(id!, row.jobicyUrl) ? { jobicyUrl: row.jobicyUrl } : {}),
       };
+      const versions = history.get(row.key) ?? [];
+      const state = z.enum(states).parse(row.state);
+      const match = evaluate(details, p, evidence);
+      const closedAt =
+        row.closedAt ?? (row.expiresAt !== null && row.expiresAt <= now ? row.expiresAt : null);
       return {
         ...ref,
         applicationUrl: link({ ...ref, applicationUrl: row.applicationUrl ?? undefined }),
-        versions: history.get(row.key) ?? [],
+        versions,
         details,
-        state: z.enum(states).parse(row.state),
+        state,
+        checklist: buildApplicationChecklist({
+          state,
+          match,
+          closedAt,
+          versions,
+          manualTicks: manualTicks.get(row.key) ?? [],
+        }),
+        stateHistory: recordedStates.get(row.key) ?? [],
         added: row.added,
         published: row.published,
+        expiresAt: row.expiresAt,
         verifiedAt: row.verifiedAt,
-        closedAt: row.closedAt,
-        match: evaluate(details, p, evidence),
+        closedAt,
+        match,
         analysis: analysisRows.has(row.key)
           ? {
               status: analysisRows.get(row.key)!.status,
@@ -145,28 +190,134 @@ export function inbox(db: Database, candidate?: CandidateProfile, now = Date.now
     analysis,
     review: summarizeReview(items, p, analysis, now),
     feedback,
+    skillGaps: summarizeSkillGaps(items, p, evidence),
     nextDiscoveryAt: p.daily ? nextDailyAt(now, p.dailyTime ?? '07:00') : null,
   };
 }
-export function setPreferences(db: Database, p: Preferences) {
+export const PREFERENCE_HISTORY_LIMIT = 50;
+
+export function setPreferences(db: Database, p: Preferences, savedAt = Date.now()) {
   const preferences = JSON.stringify(preferencesSchema.parse(p));
-  writeTransaction(db, () =>
+  writeTransaction(db, () => {
+    const current = config(db)?.preferences ?? null;
     db.orm
       .insert(settings)
       .values({ id: 1, preferences })
       .onConflictDoUpdate({ target: settings.id, set: { preferences } })
-      .run(),
-  );
+      .run();
+    if (current === preferences) return;
+    db.orm.insert(history).values({ savedAt, preferences }).run();
+    const kept = db.orm
+      .select({ id: history.id })
+      .from(history)
+      .orderBy(desc(history.id))
+      .limit(PREFERENCE_HISTORY_LIMIT)
+      .all();
+    const oldestKept = kept.at(-1)?.id;
+    if (kept.length === PREFERENCE_HISTORY_LIMIT && oldestKept !== undefined) {
+      db.orm.delete(history).where(lt(history.id, oldestKept)).run();
+    }
+  });
+}
+
+function parsePreferenceSnapshot(raw: string): Preferences | null {
+  try {
+    const parsed = preferencesSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+export function preferenceHistory(db: Database, limit = PREFERENCE_HISTORY_LIMIT): PreferenceHistoryEntry[] {
+  if (limit <= 0) return [];
+  const entries: PreferenceHistoryEntry[] = [];
+  const rows = db.orm
+    .select()
+    .from(history)
+    .orderBy(desc(history.savedAt), desc(history.id))
+    .limit(PREFERENCE_HISTORY_LIMIT)
+    .all();
+  for (const row of rows) {
+    const preferences = parsePreferenceSnapshot(row.preferences);
+    if (!preferences) continue;
+    entries.push({ id: row.id, savedAt: row.savedAt, preferences });
+    if (entries.length >= limit) break;
+  }
+  return entries;
+}
+
+export function restorePreferences(db: Database, id: number, savedAt = Date.now()): Preferences | null {
+  const row = db.orm.select().from(history).where(eq(history.id, id)).get();
+  if (!row) return null;
+  const preferences = parsePreferenceSnapshot(row.preferences);
+  if (!preferences) return null;
+  setPreferences(db, preferences, savedAt);
+  return preferences;
+}
+
+/** Records an explicit manual checklist tick or clears it. Returns false for unknown vacancies. */
+export function setChecklistItem(
+  db: Database,
+  key: string,
+  item: ApplicationManualCheck,
+  done: boolean,
+  checkedAt = Date.now(),
+): boolean {
+  return writeTransaction(db, () => {
+    const current = db.orm
+      .select({ key: opportunities.key })
+      .from(opportunities)
+      .where(eq(opportunities.key, key))
+      .get();
+    if (!current) return false;
+    if (done) {
+      db.orm
+        .insert(checklistRows)
+        .values({ opportunityKey: key, item, checkedAt })
+        .onConflictDoNothing()
+        .run();
+    } else {
+      db.orm
+        .delete(checklistRows)
+        .where(and(eq(checklistRows.opportunityKey, key), eq(checklistRows.item, item)))
+        .run();
+    }
+    return true;
+  });
+}
+
+/** Appends one explicit state transition. Caller owns the transaction. */
+export function recordStateChange(db: Database, key: string, state: State, changedAt: number): void {
+  db.orm.insert(stateHistoryRows).values({ opportunityKey: key, state, changedAt }).run();
 }
 
 // Caller owns a short transaction. Refresh never overwrites a manual correction or decision.
 export function insert(db: Database, leads: Lead[], added: number) {
   let total = 0;
-  for (const { source, id, details, published, jobicyUrl, applicationUrl } of leads) {
+  for (const lead of leads) {
+    const { source, id, details, published, jobicyUrl, applicationUrl, expiresAt, closed, closedAt } = lead;
     if (source === 'Jobicy' && !validJobicyUrl(id, jobicyUrl)) throw new Error('Missing canonical link');
     const ref = referenceSchema.parse({ source, id });
-    const url = link({ ...ref, jobicyUrl, applicationUrl });
     const key = keyOf(ref);
+    if (closed) {
+      const current = db.orm
+        .select({ closedAt: opportunities.closedAt })
+        .from(opportunities)
+        .where(eq(opportunities.key, key))
+        .get();
+      if (!current) continue;
+      db.orm
+        .update(opportunities)
+        .set({
+          closedAt: current.closedAt ?? closedAt ?? added,
+          verifiedAt: added,
+        })
+        .where(eq(opportunities.key, key))
+        .run();
+      continue;
+    }
+    const url = link({ ...ref, jobicyUrl, applicationUrl });
     const inserted = db.orm
       .insert(opportunities)
       .values({
@@ -178,6 +329,7 @@ export function insert(db: Database, leads: Lead[], added: number) {
         added,
         verifiedAt: added,
         closedAt: null,
+        expiresAt: expiresAt ?? null,
       })
       .onConflictDoNothing()
       .run().changes;
@@ -186,7 +338,11 @@ export function insert(db: Database, leads: Lead[], added: number) {
     if (!inserted)
       db.orm
         .update(opportunities)
-        .set({ verifiedAt: added, closedAt: null })
+        .set({
+          verifiedAt: added,
+          closedAt: null,
+          ...(expiresAt !== undefined ? { expiresAt } : {}),
+        })
         .where(eq(opportunities.key, key))
         .run();
     // A user may paste a complete link after discovery supplied only the ID.
@@ -244,12 +400,15 @@ export function dailyDue(db: Database, now: number) {
   );
 }
 
+export type DiscoverOptions = { himalayasApiKey?: string };
+
 export async function discover(
   db: Database,
   now: number,
   signal: AbortSignal,
   load = fetchBoard,
   daily = false,
+  options: DiscoverOptions = {},
 ): Promise<Report | null> {
   const startedAt = Date.now();
   const lease = now + 60000;
@@ -270,9 +429,32 @@ export async function discover(
         ? discoveryConfig?.jobicyChecked == null || now - discoveryConfig.jobicyChecked >= 3600000
         : board === 'Remotive'
           ? discoveryConfig?.remotiveChecked == null || now - discoveryConfig.remotiveChecked >= 25200000
-          : true,
+          : board === 'Himalayas'
+            ? discoveryConfig?.himalayasChecked == null ||
+              now - discoveryConfig.himalayasChecked >= HIMALAYAS_REFRESH_MS
+            : true,
     );
-    const results = await Promise.allSettled(active.map((b) => load(b, signal)));
+    const trackedHimalayas: TrackedHimalayas[] = db.orm
+      .select({
+        key: opportunities.key,
+        expiresAt: opportunities.expiresAt,
+        verifiedAt: opportunities.verifiedAt,
+      })
+      .from(opportunities)
+      .where(isNull(opportunities.closedAt))
+      .orderBy(asc(opportunities.verifiedAt))
+      .all()
+      .filter((row) => row.key.startsWith('Himalayas:'))
+      .map((row) => ({
+        id: row.key.slice('Himalayas:'.length),
+        expiresAt: row.expiresAt,
+      }));
+    const context: BoardLoadContext = {
+      now,
+      himalayasApiKey: options.himalayasApiKey,
+      trackedHimalayas,
+    };
+    const results = await Promise.allSettled(active.map((b) => load(b, signal, context)));
     signal.throwIfAborted();
     const rows = results.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
     const failed = active.filter((_, i) => results[i]?.status === 'rejected');
@@ -284,6 +466,15 @@ export async function discover(
       ).length;
       const duplicate = rows.length - unique.length + existing;
       const added = insert(db, unique, now);
+      // Provider expiry is authoritative even when the job is absent from the bounded feed.
+      for (const row of db.orm
+        .select({ key: opportunities.key, expiresAt: opportunities.expiresAt, closedAt: opportunities.closedAt })
+        .from(opportunities)
+        .all()) {
+        if (row.expiresAt !== null && row.expiresAt <= now && row.closedAt === null) {
+          db.orm.update(opportunities).set({ closedAt: row.expiresAt }).where(eq(opportunities.key, row.key)).run();
+        }
+      }
       const report = {
         at: now,
         attempted: active.length,
@@ -305,6 +496,9 @@ export async function discover(
           ...(daily ? { dailyCompletedAt: now } : {}),
           ...(active.includes('Jobicy') && !failed.includes('Jobicy') ? { jobicyChecked: now } : {}),
           ...(active.includes('Remotive') && !failed.includes('Remotive') ? { remotiveChecked: now } : {}),
+          ...(active.includes('Himalayas') && !failed.includes('Himalayas')
+            ? { himalayasChecked: now }
+            : {}),
         })
         .where(eq(settings.id, 1))
         .run();

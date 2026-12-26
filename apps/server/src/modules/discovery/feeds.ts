@@ -1,6 +1,8 @@
 import {
   emptyDetails,
   referenceSchema,
+  validHimalayasId,
+  validHimalayasJobUrl,
   validJobicyUrl,
   validRemotiveUrl,
   ashby,
@@ -181,6 +183,126 @@ const ashbyPosting = z.object({
   publishedAt: z.string().datetime({ offset: true }).nullish(),
   jobUrl: z.string().url().optional(),
 });
+const himalayasPosting = z.object({
+  title: z.string().min(1).max(500),
+  companySlug: z.string().min(1).max(100).regex(/^[A-Za-z0-9][A-Za-z0-9-]*$/),
+  employmentType: z.enum(['Full Time', 'Part Time', 'Contractor', 'Temporary', 'Intern', 'Volunteer', 'Other']),
+  seniority: z.array(z.enum(['Entry-level', 'Mid-level', 'Senior', 'Manager', 'Director', 'Executive'])).max(10),
+  locationRestrictions: z.array(z.string().max(100)).max(250),
+  pubDate: z.int().min(0).max(4102444800),
+  expiryDate: z.int().min(0).max(4102444800),
+  applicationLink: z.string().max(500),
+  guid: z.string().max(500),
+});
+const himalayasSeniority: Record<string, Details['seniority']> = {
+  'Entry-level': 'ENTRY_LEVEL',
+  'Mid-level': 'MID',
+  Senior: 'SENIOR',
+  Manager: 'MANAGER',
+  Director: 'DIRECTOR',
+  // The taxonomy has no Executive code; executive roles are leadership roles like Director.
+  Executive: 'DIRECTOR',
+};
+function himalayasId(guid: string, companySlug: string): string | null {
+  const parsed = URL.parse(guid);
+  if (
+    !parsed ||
+    parsed.protocol !== 'https:' ||
+    parsed.hostname !== 'himalayas.app' ||
+    parsed.username ||
+    parsed.password ||
+    parsed.port ||
+    parsed.search ||
+    parsed.hash
+  )
+    return null;
+  const match = parsed.pathname.match(
+    /^\/companies\/([A-Za-z0-9][A-Za-z0-9-]{0,99})\/jobs\/([A-Za-z0-9][A-Za-z0-9-]{0,149})$/,
+  );
+  if (!match || match[1] !== companySlug) return null;
+  const id = match[1] + '/' + match[2];
+  return validHimalayasId(id) ? id : null;
+}
+/**
+ * Reads one official Himalayas job into controlled facts only. Descriptions, excerpts,
+ * company names, logos, categories, salary text and raw responses are discarded.
+ */
+export function himalayasJob(input: unknown, now = Date.now()): { valid: boolean; lead: Lead | null } {
+  const parsed = himalayasPosting.safeParse(input);
+  if (!parsed.success) return { valid: false, lead: null };
+  const row = parsed.data;
+  const id = himalayasId(row.guid, row.companySlug);
+  if (!id || !validHimalayasJobUrl(id, row.applicationLink)) return { valid: true, lead: null };
+  const restrictions = row.locationRestrictions.map((value) => value.trim().toLowerCase());
+  if (restrictions.length && !restrictions.includes('portugal')) return { valid: true, lead: null };
+  const details = titleFacts(row.title);
+  if (!details) return { valid: true, lead: null };
+  details.model = 'remote';
+  details.portugal = 'yes';
+  details.workload =
+    row.employmentType === 'Full Time'
+      ? 'full_time'
+      : row.employmentType === 'Part Time'
+        ? 'part_time'
+        : 'unknown';
+  if (details.seniority === 'UNKNOWN') {
+    if (row.employmentType === 'Intern') details.seniority = 'INTERNSHIP';
+    else if (row.seniority.length === 1)
+      details.seniority = himalayasSeniority[row.seniority[0]!] ?? 'UNKNOWN';
+  }
+  const expiresAt = row.expiryDate > 0 ? row.expiryDate * 1000 : null;
+  if (expiresAt !== null && expiresAt <= now) return { valid: true, lead: null };
+  const published = row.pubDate > 0 ? row.pubDate * 1000 : null;
+  return {
+    valid: true,
+    lead: {
+      source: 'Himalayas',
+      id,
+      applicationUrl: row.applicationLink,
+      details,
+      published,
+      expiresAt,
+    },
+  };
+}
+/**
+ * Parses one official Himalayas page into controlled facts only. Descriptions, excerpts,
+ * company names, logos, categories and raw responses are discarded by the schema.
+ */
+export function readHimalayasPage(input: unknown, now = Date.now()) {
+  const page = z
+    .object({
+      updatedAt: z.int().nonnegative(),
+      offset: z.int().nonnegative(),
+      limit: z.int().positive().max(100),
+      totalCount: z.int().nonnegative(),
+      jobs: z.array(z.unknown()).max(100),
+      nextCursor: z.string().max(500).optional(),
+    })
+    .safeParse(input);
+  if (!page.success) throw new Error('Invalid Himalayas page');
+  const { jobs, nextCursor } = page.data;
+  const leads: Lead[] = [];
+  let valid = 0;
+  for (const entry of jobs) {
+    const result = himalayasJob(entry, now);
+    if (result.valid) valid++;
+    if (result.lead) leads.push(result.lead);
+  }
+  if (jobs.length && !valid) throw new Error('Invalid Himalayas feed');
+  const cursor =
+    typeof nextCursor === 'string' &&
+    nextCursor.length > 0 &&
+    nextCursor.length <= 500 &&
+    !/[\s\x00-\x1f]/.test(nextCursor)
+      ? nextCursor
+      : undefined;
+  return { leads, empty: jobs.length === 0, nextCursor: cursor };
+}
+export function himalayas(input: unknown, now = Date.now()): Lead[] {
+  return readHimalayasPage(input, now).leads;
+}
+
 export function ashbyJobs(source: (typeof ashby)[number], input: unknown): Lead[] {
   const { jobs } = z.object({ jobs: z.array(z.unknown()).max(5000) }).parse(input);
   const result: Lead[] = [];

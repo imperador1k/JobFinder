@@ -118,6 +118,20 @@ The bounded similarity score (-100..100) combines role ±40, skills ±40 weighte
 
 The dashboard's `rankOpportunity()` in `apps/web/src/search.ts` keeps strict status tiers and applies `feedbackAdjustment()` (clamped ±10, `round(score / 10)`) as a within-tier tie-breaker. `excluded` always ranks at -100 and `not_recommended` stays fixed. Feedback never changes `evaluate()` results, scores, coverage, statuses, `MATCH_VERSION` or the 40 acceptance scenarios.
 
+## Preference history (explicit, no automatic effect)
+
+Migration 0009 stores timestamped snapshots of validated preferences in `preference_history` only when an explicit save changes them, retaining the newest 50 entries. `GET /api/v1/discovery/preferences/history` lists entries newest-first and `POST /api/v1/discovery/preferences/restore` requires an explicit version id with strict validation.
+
+Restoring a snapshot is a normal preferences update: matches are recalculated from stored details using the current rules, so confirmed exclusions remain excluded with `score: null`, role mismatch remains `not_recommended`, blocking gaps keep `review_required`/questions and unknown facts stay unknown. Stored snapshots contain only controlled preference fields; history itself is never fed into `evaluate()` or feedback ranking automatically and does not change `MATCH_VERSION` (stays 3).
+
+## Application preparation does not alter matching
+
+Checklist derivation (`buildApplicationChecklist()`), explicit manual ticks (`application_checklist`) and state history (`application_state_history`) are separate from `evaluate()`, feedback and review aggregation. Conditions are marked done only for confirmed compatible `recommended`/`good_match` results; exclusions and closed vacancies mark conditions blocked; `stretch`, `review_required`, `incomplete` and `not_recommended` remain unchecked and unblocked. Cover-letter drafts use only CV-visible approved profile evidence and controlled vacancy facts, never change stored details or matches, and nothing is submitted automatically. `MATCH_VERSION` stays 3 and the 40 acceptance scenarios are unchanged.
+
+## Learning plan does not alter matching
+
+Aggregate learnable skill gaps (`summarizeSkillGaps()` in `modules/discovery/gaps.ts`) are derived separately on every inbox read from controlled skill codes of relevant open opportunities and approved profile/project evidence. Hard-excluded opportunities never contribute learnable gaps and are counted separately. The summary never changes `evaluate()` results, scores, coverage, statuses, feedback, application data, `MATCH_VERSION` (stays 3) or the 40 acceptance scenarios.
+
 ## Acceptance tests
 
 `apps/server/src/modules/discovery/acceptance.test.ts` preserves 40 required scenarios:

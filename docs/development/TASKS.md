@@ -32,9 +32,9 @@ Stable IDs are used across sessions. Status values: `done`, `in_progress`, `next
 
 | ID | Task | Status | Notes |
 |---|---|---|---|
-| M2-01 | Provider permission and official documentation audit | blocked | Needs verified current docs/terms before implementation; record in `PROVIDERS.md`/`DECISIONS.md`. |
+| M2-01 | Provider permission and official documentation audit | done | Official-source audit completed in session 11; see `PROVIDERS.md`, `docs/discovery-providers.md` and ADR-023. Himalayas was the only provider approved for implementation under conditions; Adzuna conditional; We Work Remotely and Landing.Jobs rejected for persistent local storage; others unverified/not ready. Implementation is tracked separately under M2-03. |
 | M2-02 | Remotive integration | done | Existing public API adapter, seven-hour successful-poll spacing. |
-| M2-03 | Add new providers with verified permission | blocked | Do not add authenticated scraping or unverified feeds. |
+| M2-03 | Add new providers with verified permission | done | Himalayas-only adapter completed under ADR-023/024: official browse/search/status endpoints; optional private server-side key; bounded daily refresh, request/retry budgets and status checks; only controlled facts and validated API `applicationLink` retained; visible source credit; expiry/closed-job handling preserves manual state; offline synthetic/privacy tests and additive migration 0012. Other providers remain unapproved; ITJobs stays paused. |
 
 ## Milestone 3 — Alert ingress
 
@@ -56,31 +56,32 @@ Stable IDs are used across sessions. Status values: `done`, `in_progress`, `next
 |---|---|---|---|
 | M5-01 | Editable availability by date range | done | Optional additive `personal.availabilityRanges` in profile v2 JSON (no SQLite migration); shared validation (real dates, non-overlap, max 24); profile editor section; 4 new tests; matching/exclusions invariant; browser-validated 375/390/768/1440. |
 | M5-02 | Feedback signals without overriding hard exclusions | done | Derived on read in `feedback.ts` (no migration): saved/applied positive, ignored negative, excluded never learned/annotated; bounded -100..100 similarity, threshold 15; applied only to undecided non-closed non-excluded non-incomplete new items; `rankOpportunity()` keeps strict tiers with ±10 feedback tie-breaker, excluded -100 and `not_recommended` fixed; card/sidebar/report transparency; 3 new tests + store integration; browser-validated 375/390/768/1440. |
+| M5-03 | Explicit preference history and restore | done | Additive SQLite `preference_history` via migration 0009 (id, savedAt, validated preferences JSON; max 50). Recorded only on explicit changed `setPreferences`; authenticated GET history + strict POST restore with existing origin guards; restore reuses normal preferences update so exclusions/gaps/unknowns stay authoritative and `MATCH_VERSION` stays 3. Preferences dialog lists versions with explicit restore; 3 new Vitest tests + privacy/E2E coverage; browser-validated 375/390/768/1440. |
 
 ## Milestone 6 — Notifications
 
 | ID | Task | Status | Notes |
 |---|---|---|---|
-| M6-01 | Optional Telegram notifications | not_started | Disabled by default, mocked in tests, never required for core operation. |
+| M6-01 | Optional Telegram notifications | done | Disabled by default; private env or `DATA_DIR/cv/.env.telegram` configuration; fixed aggregate daily summary after scheduled Lisbon time; additive `telegram_state` migration 0010 stores only timestamps/attempt counters; atomic daily claim, max 3 retries 15 min apart, worker failure isolation; `npm run telegram:check`; worker/module tests mock `fetch`; no browser/API credential exposure. |
 
 ## Milestone 7 — Application preparation
 
 | ID | Task | Status | Notes |
 |---|---|---|---|
 | M7-01 | Structured profile v2 and archived CV versions | done | Existing implementation. |
-| M7-02 | Truthful cover-letter/application checklist support | not_started | No automatic submission. |
+| M7-02 | Truthful cover-letter/application checklist support | done | Additive migration 0011 adds `application_state_history` (controlled states/timestamps, recorded only on explicit state changes) and `application_checklist` (manual ticks only for `listing_reviewed`/`documents_ready`); derived checklist covers conditions/CV/applied state with blocked warnings; deterministic Portuguese cover letter grounded only in CV-visible approved profile entries + controlled vacancy facts, with gaps listed, no contact details and no persistence. Authenticated strict routes; UI panel; 10 new Vitest tests + E2E flow; no automatic submission; `MATCH_VERSION` stays 3. |
 
 ## Milestone 8 — Career development
 
 | ID | Task | Status | Notes |
 |---|---|---|---|
-| M8-01 | Aggregate learnable skill gaps from opportunities | not_started | Separate learnable gaps from hard exclusions. |
+| M8-01 | Aggregate learnable skill gaps from opportunities | done | `summarizeSkillGaps()` in `modules/discovery/gaps.ts` derives on every read from controlled skill codes of open, non-ignored opportunities in preferred known roles without confirmed exclusions (no migration/storage); hard exclusions are counted separately by fixed category and never learned; approved profile/matching evidence (profile skills plus public CV project/experience tags) determines missing gaps; top 20 deterministic labels/topics/counts/share; sidebar aggregate panel with employment-guarantee/no-matching-effect wording; 3 module + 1 store + 1 route tests and four-viewport E2E. |
 
 ## Milestone 9 — Final validation and release
 
 | ID | Task | Status | Notes |
 |---|---|---|---|
-| M9-01 | Full suite at milestone | done | Latest: 47 files, 1809 passed, 3 skipped (session 6). |
-| M9-02 | Migration and backup/restore tests on synthetic DB | done | Existing tests pass; re-run after schema changes. |
-| M9-03 | Broader browser/E2E validation | done | Reproducible `npm run test:e2e` (`scripts/e2e-local.mjs`) covers manual conditions, application state, local CV preview/edit/approve/download/history and 375/390/768/1440 px layout with temporary synthetic data; no console/page errors. Dashboard/feedback/availability browser checks recorded in sessions 4-5. |
+| M9-01 | Full suite at milestone | done | Session 12: 52 files, 1862 passed, 3 skipped. |
+| M9-02 | Migration and backup/restore tests on synthetic DB | done | Additive migrations through 0012 verified on synthetic databases, including Himalayas discovery settings and expiry columns; no local/production database migrated. |
+| M9-03 | Broader browser/E2E validation | done | Reproducible `npm run test:e2e` (`scripts/e2e-local.mjs`) passed in session 12 for manual conditions, application state, checklist/cover-letter/state history, aggregate learning-plan panel, preference history/restore, CV flows and 375/390/768/1440 px using temporary synthetic data; no console/page errors. |
 | M9-04 | Authorised deployment | blocked | Requires explicit user authorisation; no deployment performed. |

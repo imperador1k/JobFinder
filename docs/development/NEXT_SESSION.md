@@ -10,45 +10,52 @@ Read in this order:
 
 ## First actions
 
-1. Run `git status --short`, `git branch --show-current` and `git log --oneline -5`. Preserve uncommitted M5-02 and M9-03 work; latest commit is `a2677d9 feat: add editable availability date ranges` and no commit was made for M5-02 or M9-03.
+1. Run `git status --short`, `git branch --show-current` and `git log --oneline -5`. Preserve all uncommitted work, including M5-03, M6-01, M7-02, M8-01, M2-01 provider-audit documentation and M2-03 Himalayas integration; latest commit remains `e332369 test: add reproducible local browser E2E validation`. No commit was made.
 2. Set the Node 24 PATH on Windows:
 
 ```powershell
 $env:Path = "$env:LOCALAPPDATA\JobFinder\node-v24.24.0-win-x64;$env:Path"
 ```
 
-3. Run focused tests before editing:
+3. Before any code change, inspect the specific task and run its focused tests. Session 12 verified the provider integration with:
 
 ```powershell
-npx.cmd vitest run packages/shared/src/candidate.test.ts apps/server/src/http/profile.test.ts apps/server/src/modules/discovery/feedback.test.ts apps/server/src/modules/discovery/store.test.ts apps/server/src/modules/discovery/review.test.ts apps/server/src/modules/discovery/acceptance.test.ts apps/server/src/modules/discovery/match.test.ts apps/server/src/modules/discovery/synthetic-descriptions.test.ts apps/web/src/search.test.ts --reporter=dot
+npx.cmd vitest run apps/server/src/modules/discovery/himalayas.test.ts apps/server/src/modules/discovery/boards.test.ts apps/server/src/modules/discovery/feeds.test.ts apps/server/src/modules/discovery/store.test.ts apps/server/src/http/discovery.test.ts apps/server/src/worker/worker.test.ts apps/server/src/modules/ingestion/privacy.test.ts apps/web/src/links.test.ts apps/server/src/database/database.test.ts --reporter=dot --maxWorkers=2
 ```
 
-4. Optional reproducible browser check after `npm run build`: `npm run test:e2e` (temporary synthetic data, local Chromium, default port 4311 or `E2E_PORT`; see `scripts/e2e-local.mjs`).
+4. `npm run test:e2e` uses temporary synthetic data and local Chromium (default port 4311 or `E2E_PORT`; see `scripts/e2e-local.mjs`).
 
 ## Priority work
 
-Milestone 1, M4, the defined Milestone 5 tasks (M5-01, M5-02) and M9-03 are complete. Preference history from the Milestone 5 description is not started. Choose the next highest-priority unblocked task:
+Milestone 1, M4, all defined Milestone 5 tasks, M6-01, M7-02, M8-01, M9-01 through M9-03, and M2-01/M2-03 are complete. No implementation task is currently unblocked:
 
-1. **Optional milestones as priorities allow.** M6-01 optional Telegram notifications (disabled by default, mocked in tests, never required for core operation), M7-02 truthful cover-letter/application checklist, M8-01 aggregate learnable skill gaps.
-2. **Preference history from Milestone 5** if chosen next. Keep it explicit and ordering-only; never override hard exclusions, blocking gaps or unknown facts, and record an ADR plus synthetic tests.
-3. **M2-01 - Provider permission and documentation audit.** Research official API/feed docs and terms for candidate providers, record decisions in `DECISIONS.md` and `PROVIDERS.md`. Do not implement a provider without verified official documentation, permission and offline synthetic tests. Keep ITJobs paused.
+1. **M3-02 — Legitimate mailbox/alert automation** remains blocked until an authorised mechanism and private user configuration are available; do not use authenticated scraping or store original email content.
+2. **M9-04 — Deployment** remains blocked pending explicit user authorisation. Do not access production or migrate any production/local database before that authorisation and a verified backup.
+3. No other provider is approved; any new integration requires a fresh official audit/ADR. Keep ITJobs paused.
 
 ## Constraints reminder
 
 - Do not commit, push, merge, deploy or touch production without explicit authorisation.
 - Do not migrate the old local `data/jobfinder.db` without user intent.
 - Keep the 40 acceptance scenarios intact; add tests rather than removing them.
-- Do not use production data or live provider quotas in tests; keep tests offline and deterministic.
+- Do not use production data or live provider/Telegram/Groq quotas in tests; keep tests offline and deterministic with mocked network calls.
 - Browser E2E uses temporary synthetic data only: never point `scripts/e2e-local.mjs` at `data/`, run live providers or consume Groq quota.
 - Availability date ranges are private planning data and must never override hard exclusions or be added to CVs/Groq payloads automatically.
 - Feedback signals are ordering/explanations only and derived on read; never let them change match status, scores, coverage, exclusions, blocking gaps or unknown facts.
+- Preference history stores only explicit validated preference snapshots (newest 50, controlled fields) and has no automatic matching/ordering effect. Restore is a normal preference update and must never bypass hard exclusions, blocking gaps or unknown facts; `MATCH_VERSION` stays 3 unless matching interpretation changes.
+- Application checklist ticks and state history store only controlled codes/timestamps and never change matching, feedback or `MATCH_VERSION`. Cover-letter drafts are deterministic, grounded only in CV-visible approved profile entries and controlled vacancy facts, omit contact details, never assert unevidenced skills and are never persisted or sent automatically. No automatic application submission or recruiter messaging.
+- Aggregate learnable skill gaps are derived on read in `modules/discovery/gaps.ts` from controlled codes only, without a migration or stored table. Hard-excluded opportunities never contribute learnable gaps and are reported separately by fixed category; no approved profile means no invented learnable gaps. Output contains only controlled skill codes/labels/topics, bounded counts and shares, and must never change matching, scores, ranking, feedback, application data or `MATCH_VERSION`.
+- Telegram notifications are optional, disabled by default and never required for core operation. Credentials come only from process environment or private `DATA_DIR/cv/.env.telegram` (never committed, logged or exposed to the browser); daily payloads contain only aggregate counts and fixed labels; failures are isolated with bounded retries; tests mock `fetch`.
+- Provider scope: Himalayas is integrated under ADR-023/024 (official API only, API `applicationLink`, visible source credit, expiry handling, private optional key, bounded refresh, controlled facts only). We Work Remotely and Landing.Jobs are rejected for persistent local storage; Adzuna remains conditional; all other new providers require a new official audit. Never use authenticated scraping, fake accounts or automatic applications; keep ITJobs paused.
 - Update docs at checkpoints: `CURRENT_STATE.md`, `TASKS.md`, `NEXT_SESSION.md`, append to `SESSION_LOG.md`, update `TEST_REPORT.md`, `KNOWN_ISSUES.md` and `DECISIONS.md` when relevant.
 - Preserve loopback-only binding, Tailscale identity checks, origin validation and privacy controls.
 
 ## Environment notes
 
 - System Node is v26 and violates `engines` (`>=24 <25`). Always use Node 24.
-- Full suite occasionally hits parallel timeouts in `logging.test.ts`/`processes.test.ts` or timing assertions in `itjobs/client.test.ts`; see `KNOWN_ISSUES.md` KI-01.
-- The last full run passed cleanly: 47 files, 1809 passed, 3 skipped (~47.0 s).
-- Reproducible browser E2E: `npm run test:e2e` uses temporary synthetic `DATA_DIR`, the built web bundle served by the local API and local Chromium; it never touches `data/` or external providers.
+- Full suite occasionally hits parallel timeouts/flakes in `logging.test.ts`, `processes.test.ts`, `render.test.ts` or `sources/itjobs/client.test.ts`; see `KNOWN_ISSUES.md` KI-01. Affected files pass in isolation and the full rerun passes.
+- Session 12 verification passed: 52 files, 1862 passed, 3 skipped; build and synthetic browser E2E passed. The full suite was run with `--maxWorkers=2`.
+- Reproducible browser E2E: `npm run test:e2e` uses temporary synthetic `DATA_DIR`, the built web bundle served by the local API and local Chromium; it covers manual details, application state, application checklist/cover-letter/state history, aggregate learning-plan panel, preference history/restore, local CV flows and the four viewports, and never touches `data/` or external providers.
+- Migrations 0009 (`preference_history`), 0010 (`telegram_state`), 0011 (`application_state_history`, `application_checklist`) and 0012 (Himalayas refresh/expiry fields) are additive and pending the next authorised deployment; old local `data/jobfinder.db` remains unmigrated until the user explicitly authorises it.
 - No production metrics have been verified. After any authorised deployment, run `npm run jobs:diagnose` with production `DATA_DIR`.
+- Session 12 implemented and verified M2-03. All work remains uncommitted; no production access, deployment or migration was performed.

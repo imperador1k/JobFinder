@@ -1,8 +1,19 @@
 import { Resume } from './Resume.tsx';
 import { Cv } from './Cv.tsx';
+import { Application } from './Application.tsx';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { filterOpportunities, matchGuidance, portals, rankOpportunity, type EvaluationFilter, type ExperienceFilter } from './search.ts';
-import { canAnalyse, defaults, ROLES, link, states, type Inbox, type Opportunity, type State } from '@jobfinder/shared';
+import {
+  canAnalyse,
+  defaults,
+  ROLES,
+  link,
+  states,
+  type HardExclusionCategory,
+  type Inbox,
+  type Opportunity,
+  type State,
+} from '@jobfinder/shared';
 import { describeHealth, fetchHealth, type HealthView } from './health.ts';
 import { Profile, ImportLinks, Edit, experienceSummary, label } from './forms.tsx';
 
@@ -115,6 +126,17 @@ const eligibilityLabels: Record<Opportunity['match']['eligibility'], string> = {
   excluded: 'excluída',
   unknown: 'elegibilidade por confirmar',
 };
+const exclusionCategoryLabels: Record<HardExclusionCategory, string> = {
+  SENIORITY: 'Senioridade ou liderança',
+  EXPERIENCE: 'Experiência obrigatória ≥ 4 anos',
+  UNPAID: 'Trabalho não remunerado',
+  PAY: 'Abaixo do mínimo confirmado',
+  SCHEDULE: 'Turnos, noites ou prevenção obrigatória',
+  WORK_MODEL: 'Regime fora das preferências',
+  LOCATION: 'Localização ou Portugal não permitidos',
+  FINALISTS: 'Não admite finalistas',
+  OTHER: 'Outra incompatibilidade',
+};
 function Dialog({ close, children }: { close: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -211,6 +233,14 @@ export function App() {
       clearInterval(id);
     };
   }, []);
+  async function refreshBox() {
+    try {
+      setBox(await request());
+      warn('');
+    } catch {
+      warn('Sem ligação ao servidor. A tentar novamente…');
+    }
+  }
   async function act(path: string, method: string, body?: unknown) {
     if (busy) return;
     wait(true);
@@ -246,7 +276,9 @@ export function App() {
                         : result.partial > 0
                           ? 'Análise parcial. Confirma os dados em «Editar condições».'
                           : 'Não foi possível analisar a descrição agora. A vaga ficou na fila para nova tentativa.'
-                    : 'Alterações guardadas.',
+                    : path === '/preferences/restore'
+                      ? 'Preferências restauradas.'
+                      : 'Alterações guardadas.',
       );
       show(null);
     } catch (e) {
@@ -343,6 +375,13 @@ export function App() {
           <section>
             <small>PESQUISA PÚBLICA</small>
             <p>14 boards oficiais, mais fontes remotas de vários empregadores</p>
+            <a href="https://himalayas.app" target="_blank" rel="noreferrer">
+              Remoto via Himalayas <Arrow />
+            </a>
+            <p>
+              Vagas remotas com dados fornecidos pela Himalayas (himalayas.app). Atualização no máximo uma vez por
+              dia; anúncios expirados ou encerrados deixam de estar ativos.
+            </p>
             <a href="https://jobicy.com" target="_blank" rel="noreferrer">
               Remoto via Jobicy <Arrow />
             </a>
@@ -447,6 +486,64 @@ export function App() {
                   {box?.analysis.manualReview} confirmação manual
                 </p>
               </div>
+            )}
+          </section>
+          <section className="skillGapsSection">
+            <small>PLANO DE APRENDIZAGEM</small>
+            {box ? (
+              <details className="skillGapsPanel">
+                <summary>
+                  Lacunas de aprendizagem · {box.skillGaps.learnable.length}{' '}
+                  {box.skillGaps.learnable.length === 1 ? 'tema' : 'temas'}
+                </summary>
+                <p>
+                  Agregado de {box.skillGaps.considered}{' '}
+                  {box.skillGaps.considered === 1 ? 'vaga relevante' : 'vagas relevantes'} (funções preferidas, não
+                  encerradas, não ignoradas e sem exclusão confirmada). Só sugere temas de estudo; não é
+                  garantia de emprego e não altera pontuações nem exclusões.
+                </p>
+                {!box.skillGaps.profileAvailable ? (
+                  <p className="hint">
+                    Guarda o perfil aprovado em «O meu CV» para calcular lacunas face à tua evidência.
+                  </p>
+                ) : box.skillGaps.learnable.length === 0 ? (
+                  <p className="hint">Sem competências em falta nas vagas relevantes atuais.</p>
+                ) : (
+                  <ol className="skillGapList">
+                    {box.skillGaps.learnable.map((gap) => (
+                      <li key={gap.skill}>
+                        <b>{gap.topic}</b>
+                        <span>
+                          {' '}
+                          — {gap.opportunities} {gap.opportunities === 1 ? 'vaga' : 'vagas'} ({gap.share}%)
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+                {box.skillGaps.hardExclusions.opportunities > 0 && (
+                  <>
+                    <p className="hardExclusions">
+                      Exclusões confirmadas (não contam como lacunas):{' '}
+                      {box.skillGaps.hardExclusions.opportunities}{' '}
+                      {box.skillGaps.hardExclusions.opportunities === 1 ? 'vaga' : 'vagas'}
+                    </p>
+                    <ul className="hardExclusionList">
+                      {box.skillGaps.hardExclusions.categories.map((entry) => (
+                        <li key={entry.category}>
+                          {exclusionCategoryLabels[entry.category]}: {entry.opportunities}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+                <p className="hint">
+                  Cálculo local e agregado a partir de códigos controlados; não inclui títulos, descrições nem dados
+                  pessoais.
+                </p>
+              </details>
+            ) : (
+              <p>A carregar lacunas…</p>
             )}
           </section>
           <section>
@@ -711,6 +808,7 @@ export function App() {
                         </>
                       )}
                     </details>
+                    <Application item={o} onReload={refreshBox} />
                     <Cv
                       item={o}
                       onVersion={(v) =>
@@ -807,7 +905,11 @@ export function App() {
                 }}
               />
             ) : panel === 'profile' ? (
-              <Profile initial={box.preferences} save={(p) => act('/preferences', 'PUT', p)} />
+              <Profile
+                initial={box.preferences}
+                save={(p) => act('/preferences', 'PUT', p)}
+                restore={(id) => act('/preferences/restore', 'POST', { id })}
+              />
             ) : panel === 'links' ? (
               <ImportLinks save={(refs) => act('/links', 'POST', refs)} />
             ) : (

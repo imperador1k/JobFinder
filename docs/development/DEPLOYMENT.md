@@ -12,7 +12,9 @@ browser -> Tailscale Serve / Vite -> Fastify API on 127.0.0.1:4310 -> SQLite dat
 - API and worker are separate processes. If the worker stops, the API keeps answering and health shows it.
 - `NODE_ENV=production` requires `DATA_DIR`, `ALLOWED_TAILSCALE_LOGIN` and HTTPS `PUBLIC_ORIGIN`. Development defaults are rejected in production.
 - The API never holds the ITJobs key or Groq key in the browser. Groq key stays server-side in private files/environment.
-- Private data under `DATA_DIR`: `jobfinder.db`, `backups/`, `cv/profile.json`, optional `cv/photo.jpg`, optional `cv/.env.groq`.
+- Private data under `DATA_DIR`: `jobfinder.db`, `backups/`, optional `.env.himalayas`, `cv/profile.json`, optional `cv/photo.jpg`, `cv/.env.groq` and `cv/.env.telegram`.
+- Optional Telegram notifications are disabled by default. Configure `TELEGRAM_ENABLED=true`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` and optional `TELEGRAM_DAILY_TIME` in the worker/CLI environment, or in private `DATA_DIR/cv/.env.telegram` (mode 0600 on POSIX). Run `npm run telegram:check` to validate and send one fixed test message. Credentials never enter SQLite, logs or the browser; `telegram_state` stores only timestamps and attempt counts. Restart the worker after changing configuration.
+- Himalayas discovery works without a key; an optional API key may be set in the server/worker environment or private `DATA_DIR/.env.himalayas` (mode 0600 on POSIX). It is read server-side only; restart the worker after changing it. The adapter refreshes at most once per 24 hours and keeps only controlled facts, validated application links and expiry dates.
 
 ## Pre-deployment checklist (requires authorisation)
 
@@ -41,6 +43,7 @@ Restore the verified database and previous Git revision while preserving private
 - Read-only diagnosis: `DATA_DIR=<path> npm run jobs:diagnose` (add `-- --json` for JSON). It never prints private data and modifies nothing.
 - Run `npm run jobs:diagnose` only after the database schema is current; an old schema returns a safe instruction to migrate.
 - Existing database backups contain personal CVs and embedded photos. Keep them private and out of Git.
+- Additive migrations 0009 (`preference_history`), 0010 (`telegram_state`), 0011 (`application_state_history`, `application_checklist`) and 0012 (Himalayas refresh/expiry fields) are pending the next authorised deployment; run `npm run db:migrate` only after a verified backup with the API/worker stopped.
 
 ## Access and network rules
 

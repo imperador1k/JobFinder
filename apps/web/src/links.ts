@@ -28,6 +28,13 @@ export function references(text: string): Reference[] {
       id = u.pathname.match(/^\/remote-jobs\/(?:[a-z0-9-]+\/)?[a-z0-9-]+-(\d+)\/?$/i)?.[1];
       if (!id || !validRemotiveUrl(id, 'https://remotive.com' + u.pathname)) continue;
       source = 'Remotive';
+    } else if (host === 'himalayas.app') {
+      const match = u.pathname.match(
+        /^\/companies\/([A-Za-z0-9][A-Za-z0-9-]{0,99})\/jobs\/([A-Za-z0-9][A-Za-z0-9-]{0,149})\/?$/,
+      );
+      if (!match) continue;
+      source = 'Himalayas';
+      id = match[1] + '/' + match[2];
     } else if (host === 'boards.greenhouse.io' || host === 'job-boards.greenhouse.io') {
       const match = u.pathname.match(/^\/(cloudflare|datadog|feedzai|pagerduty)\/jobs\/(\d+)\/?$/i);
       if (!match) continue;
