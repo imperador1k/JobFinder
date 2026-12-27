@@ -27,10 +27,10 @@ npx.cmd vitest run apps/server/src/modules/discovery/himalayas.test.ts apps/serv
 
 ## Priority work
 
-Milestone 1, M2-01/M2-03, M3-01/M3-02, M4, M5, M6-01, M7-01/02, M8-01 and M9-01 through M9-03 are complete, and local `data/jobfinder.db` was backed up, migrated and diagnosed on 2026-12-27. No implementation task is currently unblocked:
+All planned milestones (M0 through M9, including M9-04 authorised production deployment on 2026-12-27) are complete. No implementation or deployment task remains open:
 
-1. **M9-04 — Production deployment** remains blocked pending explicit production authorisation. Local `data/jobfinder.db` was backed up, migrated and diagnosed on 2026-12-27 (session 14); do not access remote production without explicit authorisation and a verified backup.
-2. No other provider is approved; any new integration requires a fresh official audit/ADR. Keep ITJobs paused.
+1. Future provider additions require a new official audit/ADR. Keep ITJobs paused.
+2. For any future production update, always follow `DEPLOYMENT.md` (verified backup, stop API/worker, `git pull --ff-only`, `npm ci`, `npm run build`, `npm run db:migrate`, restart, `npm run jobs:diagnose`).
 
 ## Constraints reminder
 
@@ -56,6 +56,5 @@ Milestone 1, M2-01/M2-03, M3-01/M3-02, M4, M5, M6-01, M7-01/02, M8-01 and M9-01 
 - Session 12 verification passed: focused 9 files/136 tests, `npm run build`, full `npm test -- --reporter=dot` (52 files, 1862 passed, 3 skipped) and synthetic browser E2E. An earlier session 12 run with `--maxWorkers=2` passed with the same full-suite counts.
 - Session 13 verification passed: `npm run test:e2e` (which runs `npm run build`) and full `npm test -- --reporter=dot` (52 files, 1862 passed, 3 skipped, ~52 s).
 - Reproducible browser E2E: `npm run test:e2e` uses temporary synthetic `DATA_DIR`, the built web bundle served by the local API and local Chromium; it covers manual details, evaluation/experience/role/text filters, profile availability editor persistence with matching invariance, manual Himalayas link and synthetic `.eml` alert import with canonical `applicationLink` preservation and duplicate ignoring, application state, application checklist/cover-letter/state history, aggregate learning-plan panel, preference history/restore, local CV flows and the four viewports, and never touches `data/` or external providers.
-- Local `data/jobfinder.db` was backed up, migrated cleanly (`npm run db:migrate`, including 0009-0012) and verified with `npm run jobs:diagnose` in session 14 (`MATCH_VERSION` 3, 401 opportunities, 0 analysis failures). Any remote production deployment/migration remains pending explicit production authorisation.
-- Remote production metrics have not been verified. After any authorised production deployment, run `npm run jobs:diagnose` with production `DATA_DIR`.
+- Local `data/jobfinder.db` and the production database were backed up, migrated cleanly (`npm run db:migrate`, including 0009-0012) and verified with `npm run jobs:diagnose` on 2026-12-27 (`MATCH_VERSION` 3, 401 local / 414 production opportunities).
 - Session 12 implemented, verified, committed and pushed M2-03 together with the earlier pending milestones; session 13 extended local browser E2E coverage and is committed as `18f15ef` with a docs-only checkpoint. Working tree is clean and `origin/main` is up to date after push. No production access, deployment or database migration was performed.

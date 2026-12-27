@@ -14,6 +14,7 @@ Latest verification: 2026-12-27 (session 14, authorised local database backup, m
   - `npm run build`: passed (`141` modules transformed).
   - `npm test -- --reporter=dot`: passed (`53` files, `1866` passed, `3` skipped, `64.99 s` before `KI-01` fix; `39.17 s` after setting `maxWorkers: 4` in `vitest.config.ts` and `intervalMs: 200` in `sources/itjobs/client.test.ts`).
   - `npm run test:e2e`: passed (`141` modules built, all synthetic browser flows including `displayName` profile persistence and 375/390/768/1440 px viewports passed with no console/page errors).
+- Production deployment (M9-04, 2026-12-27): verified pre- and post-migration SQLite backups, `npm run build` (`141` modules), `npm run db:migrate` (`Database is up to date.`), `jobfinder-api.service` and `jobfinder-worker.service` active on Node 24.24.0, and `npm run jobs:diagnose` (`MATCH_VERSION` 3, 414 opportunities: 279 analysed, 134 partial, 1 failed).
 
 ## Session 13 browser E2E coverage extension
 

@@ -1,6 +1,6 @@
 # Current state
 
-Last verified: 2026-12-27 (session 14, local database backup/migration/diagnostics and M3-02 local `.eml` alert folder automation; build, full suite and browser E2E passed). This is the concise snapshot; detailed history is in `SESSION_LOG.md`, decisions in `DECISIONS.md`, and backlog in `TASKS.md`.
+Last verified: 2026-12-27 (session 14, authorised production deployment M9-04, production `jobs:diagnose`, local database backup/migration/diagnostics, M3-02 local `.eml` alert folder automation, KI-01/KI-05 polish; build, full suite and browser E2E passed). This is the concise snapshot; detailed history is in `SESSION_LOG.md`, decisions in `DECISIONS.md`, and backlog in `TASKS.md`.
 
 ## Repository and environment
 
@@ -12,7 +12,7 @@ Last verified: 2026-12-27 (session 14, local database backup/migration/diagnosti
 - System Node on this workstation is v26 and incompatible with the repository engine.
 - Stack: TypeScript 7.0.2, Fastify 5, React, Vite 8.4.2, SQLite/better-sqlite3, Drizzle, Zod, Pino, Vitest 5.1.2, Playwright/Chromium, optional Groq and optional Telegram notifications.
 - Local `data/jobfinder.db` was backed up (pre-migration verified snapshot and post-migration `npm run db:backup`), migrated cleanly to the current schema (`npm run db:migrate`, including additive migrations 0009-0012) and verified with read-only `npm run jobs:diagnose` (`MATCH_VERSION` 3, 401 opportunities, 0 analysis failures).
-- Any separate production server was not accessed in this session.
+- Production deployment (M9-04) was completed by the user on 2026-12-27: verified pre- and post-migration SQLite backups, `git pull --ff-only`, `npm ci`, `npm run build`, `npm run db:migrate`, `jobfinder-api.service` and `jobfinder-worker.service` running on Node 24.24.0, and `npm run jobs:diagnose` verified (`MATCH_VERSION` 3, 414 opportunities: 279 analysed, 134 partial, 1 failed; 18 stretch, 149 incomplete, 247 excluded).
 
 ## Product baseline
 
@@ -158,7 +158,7 @@ $env:Path = "$env:LOCALAPPDATA\JobFinder\node-v24.24.0-win-x64;$env:Path"
 ## Known limitations and blocked work
 
 - Full suite occasionally times out under parallel load in `logging.test.ts`, `processes.test.ts`, `render.test.ts` or `sources/itjobs/client.test.ts`; affected files pass in isolation (see `KNOWN_ISSUES.md` KI-01).
-- Production metrics and remote production diagnosis remain unverified until an authorised production deployment runs migrations and diagnostics with production `DATA_DIR`. Local `data/jobfinder.db` is now migrated and diagnosed (401 opportunities, 0 analysis failures, `MATCH_VERSION` 3).
+- Production metrics and `MATCH_VERSION` 3 diagnosis were verified on 2026-12-27 via read-only `npm run jobs:diagnose` (414 opportunities, 279 analysed, 134 partial, 1 failed). Local `data/jobfinder.db` is also migrated and diagnosed (401 opportunities, 0 analysis failures, `MATCH_VERSION` 3).
 - Himalayas refresh is deliberately bounded to four search pages, two browse pages and eight per-job status checks per successful daily refresh, so older listings outside that window may not be discovered. All other new providers remain blocked/unverified or rejected.
 - Mailbox automation beyond local `.eml` browser extraction and the local `DATA_DIR/alerts/` drop folder (such as remote IMAP/OAuth) is not implemented; core operation does not depend on remote mailbox access.
 - Browser E2E covers manual details, evaluation/experience/role/text filters, profile availability editor persistence with matching invariance, manual Himalayas link and synthetic `.eml` alert import, application state, application checklist/cover-letter/state history, learning-plan aggregate panel, preference history/restore, CV preview/archive/download and the four required viewports; remaining gaps include the full profile/settings fields beyond availability, optional Groq modes and live provider search flows (see `KNOWN_ISSUES.md` KI-05).
@@ -172,10 +172,10 @@ $env:Path = "$env:LOCALAPPDATA\JobFinder\node-v24.24.0-win-x64;$env:Path"
 
 ## Immediate next priority
 
-Milestone 1, M2-01/M2-03, M3-01/M3-02, M4, M5, M6-01, M7-01/02, M8-01 and M9-01 through M9-03 are complete, and the local `data/jobfinder.db` was backed up, migrated and diagnosed on 2026-12-27.
+All planned milestones (M0 through M9, including M9-04 authorised production deployment on 2026-12-27) are complete.
 
-1. No implementation task is currently unblocked in `TASKS.md`: only remote/production `M9-04` remains pending explicit production authorisation.
-2. For any authorised production deployment, first verify a backup, stop API/worker, apply migrations 0009-0012, restart and run `npm run jobs:diagnose` with the intended `DATA_DIR`. No remote production access has been performed.
+1. No implementation or deployment task remains open in `TASKS.md`.
+2. Future provider additions require a new official audit/ADR; keep ITJobs paused.
 3. Do not add another provider without a new official audit. Future personalisation/application/learning changes must stay explicit/ordering/aggregate-only as applicable and never bypass hard exclusions, blocking gaps or unknown facts.
 
 ## Non-negotiable reminders

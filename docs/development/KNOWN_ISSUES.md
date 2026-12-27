@@ -14,12 +14,11 @@ Open defects, limitations and operational risks. Do not hide failing tests or we
 - **Evidence:** On 2026-12-27 (session 14), with explicit user authorisation and API/worker stopped, a verified pre-migration SQLite snapshot was created under `data/backups/`, `npm run db:migrate` brought `data/jobfinder.db` up to date (including migrations 0009-0012), `npm run db:backup` verified a post-migration snapshot, and `npm run jobs:diagnose` exited 0 (`MATCH_VERSION` 3, 401 opportunities, 0 analysis failures).
 - **Impact:** Local `data/jobfinder.db` is now on the current schema. Remote production metrics remain separate (see KI-03).
 
-## KI-03 — Production metrics are unverified
+## KI-03 — Production metrics are unverified (verified 2026-12-27)
 
-- **Severity:** Medium (decision quality).
-- **Evidence:** User-reported production snapshot (414 opportunities, 279 analysed, 134 partial, 1 failed; coverage buckets 9/125/167/112/unknown 1) has not been verified through read-only diagnostics.
-- **Impact:** Cannot confirm real-world distribution or recommendation quality after MATCH_VERSION 3.
-- **Next step:** After an authorised deployment and migration, run `npm run jobs:diagnose` with the production `DATA_DIR` and compare counts.
+- **Severity:** Low (resolved on 2026-12-27).
+- **Evidence:** Authorised deployment (M9-04) ran `npm run jobs:diagnose` against the production `DATA_DIR` on 2026-12-27: `MATCH_VERSION` 3, 414 opportunities (279 analysed, 134 partial, 1 failed; coverage 0-24%: 23, 25-49%: 304, 50-74%: 87; 18 stretch, 149 incomplete, 247 excluded).
+- **Impact:** Production schema, API/worker liveness and `MATCH_VERSION` 3 diagnostics are verified.
 
 ## KI-04 — Provider permissions and availability are not continuously verified
 
