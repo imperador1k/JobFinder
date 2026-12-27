@@ -10,7 +10,7 @@ Discovery collects public vacancies from integrated providers and user-supplied 
 - **Jobicy** (`feeds.ts`): public JSON feed with Portugal filter; validated canonical URL; hourly successful-poll spacing.
 - **Remotive** (`feeds.ts`): public JSON API; explicit Portugal/Europe/worldwide eligibility; canonical URL validation; seven-hour successful-poll spacing; attribution and original listing link.
 - **Himalayas** (`himalayas.ts`, `boards.ts`): official public search/browse/status API; optional private server-side key; at most one successful refresh per 24 hours, bounded to four search pages, two browse pages and eight tracked-job status checks. Retains controlled facts, provider dates and validated API `applicationLink` only; visible source attribution is shown in the dashboard. Expired listings are excluded and absent tracked jobs are checked for closed/not-found status. Migration 0012 stores only the last successful refresh timestamp and `expires_at`.
-- **Manual links / `.eml` alerts**: browser accepts direct listing links and extracts supported links from a local `.eml` (2 MB max). Message content stays local and is discarded after review.
+- **Manual links / `.eml` alerts**: browser accepts direct listing links and extracts supported links from a local `.eml` (2 MB max), and the worker automatically processes `.eml` files dropped into `DATA_DIR/alerts/` (`alerts.ts`, 2 MB max, 20 files/tick) using shared `references()`. Message content stays local and is deleted/discarded immediately after extraction.
 
 ITJobs remains paused; its importer refuses to run.
 

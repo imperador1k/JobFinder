@@ -6,3 +6,4 @@ export * from './profile.ts';
 export * from './candidate.ts';
 export { profileSchema as legacyProfileSchema } from './profile.ts';
 export * from './cv.ts';
+export * from './links.ts';

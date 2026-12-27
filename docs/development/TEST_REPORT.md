@@ -1,6 +1,19 @@
 # Test report
 
-Latest verification: 2026-12-27 (session 13, extended local browser E2E coverage). Environment: Windows, Node.js 24.24.0 from `%LOCALAPPDATA%\JobFinder\node-v24.24.0-win-x64`, TypeScript 7.0.2, Vitest 5.1.2, Vite 8.4.2, Playwright Chromium.
+Latest verification: 2026-12-27 (session 14, authorised local database backup, migration and read-only diagnostics; session 13 extended local browser E2E coverage). Environment: Windows, Node.js 24.24.0 from `%LOCALAPPDATA%\JobFinder\node-v24.24.0-win-x64`, TypeScript 7.0.2, Vitest 5.1.2, Vite 8.4.2, Playwright Chromium.
+
+## Session 14 local database migration, diagnostics and M3-02 verification
+
+- Verified no JobFinder API/worker processes were running.
+- Created a verified pre-migration SQLite online backup under `data/backups/` (`journal_mode = delete`, `integrity_check = ok`, `foreign_key_check` empty), as `npm run db:backup` enforces `assertSchemaCurrent` prior to migration.
+- `npm run db:migrate`: exited 0 (`Database is up to date.`).
+- `npm run db:backup`: exited 0 (`Cópia SQLite verificada em backups/.../jobfinder.db no diretório de dados.`).
+- `npm run jobs:diagnose`: exited 0 (read-only; `MATCH_VERSION` 3, 401 opportunities, 0 analysis failures).
+- Implemented M3-02 (`packages/shared/src/links.ts`, `apps/server/src/modules/discovery/alerts.ts`, `apps/server/src/worker/worker.ts`):
+  - Targeted tests (`alerts.test.ts`, `worker.test.ts`, `links.test.ts`): 3 files, 18 passed.
+  - `npm run build`: passed (`141` modules transformed).
+  - `npm test -- --reporter=dot`: passed (`53` files, `1866` passed, `3` skipped, `64.99 s`).
+  - `npm run test:e2e`: passed (`141` modules built, all synthetic browser flows and 375/390/768/1440 px viewports passed with no console/page errors).
 
 ## Session 13 browser E2E coverage extension
 

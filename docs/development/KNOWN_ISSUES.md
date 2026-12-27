@@ -10,12 +10,11 @@ Open defects, limitations and operational risks. Do not hide failing tests or we
 - **Workaround:** Rerun the affected file(s) or the full suite; do not raise timeouts blindly or weaken assertions.
 - **Next step:** Investigate whether a global setup/serialization for process/network/timing tests is appropriate without slowing the suite excessively.
 
-## KI-02 — Local development database predates current migrations
+## KI-02 — Local development database predates current migrations (resolved locally)
 
-- **Severity:** Low (local data only).
-- **Evidence:** `npm run jobs:diagnose` exits 1 with the safe message asking for `npm run db:migrate` when pointed at the old `data/jobfinder.db`.
-- **Impact:** Local diagnosis does not reflect production until the user runs migrations. No data was modified.
-- **Workaround:** With user intent only, stop API/worker, back up, run `npm run db:migrate`, then diagnose. Do not migrate the local DB as part of an unrelated change.
+- **Severity:** Low (local data only; resolved on 2026-12-27).
+- **Evidence:** On 2026-12-27 (session 14), with explicit user authorisation and API/worker stopped, a verified pre-migration SQLite snapshot was created under `data/backups/`, `npm run db:migrate` brought `data/jobfinder.db` up to date (including migrations 0009-0012), `npm run db:backup` verified a post-migration snapshot, and `npm run jobs:diagnose` exited 0 (`MATCH_VERSION` 3, 401 opportunities, 0 analysis failures).
+- **Impact:** Local `data/jobfinder.db` is now on the current schema. Remote production metrics remain separate (see KI-03).
 
 ## KI-03 — Production metrics are unverified
 
@@ -55,11 +54,11 @@ Open defects, limitations and operational risks. Do not hide failing tests or we
 - **Severity:** Low (resolved 2026-12-21 for card explanations).
 - **Evidence:** Card now states score is not probability of hiring, labels exclusions visibly, surfaces blocking "Para confirmar:" questions, and separates evidence/lacunas in structured details; `matchGuidance()` is unit-tested and card rendered at all four viewports without console errors.
 
-## KI-09 — Mailbox automation not implemented; Telegram opt-in exists
+## KI-09 — Remote mailbox access not implemented; local `.eml` alert folder and Telegram opt-in exist
 
 - **Severity:** Low.
-- **Evidence:** M6-01 implements optional Telegram daily aggregate notifications, disabled by default, privately configured by environment or `DATA_DIR/cv/.env.telegram`, with mocked tests and additive migration 0010 storing only timestamps/attempt counters. Mailbox/alert automation is not implemented beyond local `.eml` link extraction.
-- **Impact:** Core operation is unaffected; Telegram requires explicit configuration and a running worker; mailbox automation remains a future opt-in milestone.
+- **Evidence:** M6-01 implements optional Telegram daily aggregate notifications, disabled by default, privately configured by environment or `DATA_DIR/cv/.env.telegram`, with mocked tests and additive migration 0010 storing only timestamps/attempt counters. M3-02 implements worker-side processing of local `.eml` files dropped into `DATA_DIR/alerts/` (`modules/discovery/alerts.ts`, max 2 MB, max 20/tick), deleting processed/invalid files immediately and storing only controlled vacancy references. Remote IMAP/OAuth mailbox polling is not implemented.
+- **Impact:** Core operation and local alert automation work without external mailbox credentials; Telegram requires explicit configuration and a running worker.
 
 ## KI-10 — Legacy preference fallback without profile evidence
 

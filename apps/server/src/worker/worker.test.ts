@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pino } from 'pino';
@@ -193,4 +193,30 @@ test('uses an optional private Himalayas key for daily discovery without logging
     logs,
   ]);
   expect(stored).not.toContain(key);
+});
+
+test('processes local .eml files in DATA_DIR/alerts and discards message files', async () => {
+  const alertsDir = join(folder, 'alerts');
+  mkdirSync(alertsDir, { recursive: true });
+  const emlPath = join(alertsDir, 'job-alert.eml');
+  const secretSubject = 'PRIVATE_WORKER_ALERT_SUBJECT';
+  writeFileSync(
+    emlPath,
+    `Subject: ${secretSubject}\r\n\r\nhttps://www.linkedin.com/jobs/view/445566`,
+  );
+  const fixed = new Date('2026-12-23T07:05:00.000Z');
+  running = runWorker({
+    db,
+    logger,
+    signal: stop.signal,
+    intervalMs: 5,
+    now: () => fixed,
+    dataDir: folder,
+  });
+  await vi.waitFor(() => expect(logs).toContain('Local alert folder processed'));
+  expect(existsSync(emlPath)).toBe(false);
+  const row = db.sqlite.prepare("SELECT key FROM opportunities WHERE key = 'LinkedIn:445566'").get();
+  expect(row).toEqual({ key: 'LinkedIn:445566' });
+  expect(logs).not.toContain(secretSubject);
+  expect(logs).not.toContain('job-alert.eml');
 });

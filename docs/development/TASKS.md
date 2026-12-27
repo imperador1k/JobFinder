@@ -41,7 +41,7 @@ Stable IDs are used across sessions. Status values: `done`, `in_progress`, `next
 | ID | Task | Status | Notes |
 |---|---|---|---|
 | M3-01 | Local `.eml` link extraction | done | Browser-side parsing, message content discarded after review; synthetic `.eml` alert extraction is exercised in the local browser E2E (session 13). |
-| M3-02 | Legitimate mailbox/alert automation | blocked | Requires authorised mechanism and private user configuration. |
+| M3-02 | Legitimate mailbox/alert automation | done | Worker processes local `.eml` files dropped into `DATA_DIR/alerts/` (`modules/discovery/alerts.ts`, max 2 MB, max 20/tick), extracts only supported canonical references via shared `references()`, inserts controlled facts and deletes the original `.eml` files immediately without logging or storing email content. |
 
 ## Milestone 4 — Dashboard and reports
 

@@ -1,4 +1,5 @@
 import { dailyDue, discover } from '../modules/discovery/store.ts';
+import { processAlertFolder } from '../modules/discovery/alerts.ts';
 import { loadHimalayasKey } from '../modules/discovery/himalayas.ts';
 import { backfillAnalysisQueue, processAnalysisBatch } from '../modules/discovery/analysis-queue.ts';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -47,6 +48,14 @@ export async function runWorker(deps: WorkerDependencies): Promise<void> {
       if (dailyDue(db, at)) await discover(db, at, signal, undefined, true, { himalayasApiKey });
     } catch (error) {
       if (!signal.aborted) logger.error({ err: error }, 'Discovery failed');
+    }
+    if (dataDir && !signal.aborted) {
+      try {
+        const alerts = await processAlertFolder(db, dataDir, () => now().getTime(), logger, signal);
+        if (alerts.files > 0) logger.info(alerts, 'Local alert folder processed');
+      } catch (error) {
+        if (!signal.aborted) logger.error({ err: error }, 'Local alert folder processing failed');
+      }
     }
     try {
       const batch = await processAnalysisBatch(db, () => now().getTime(), signal);

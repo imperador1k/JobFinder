@@ -55,7 +55,9 @@ Status: M2-01 official-source audit completed in session 11 (ADR-023), followed 
 
 Goal: capture opportunities from the candidate's own alerts through an authorised local mechanism.
 
-Deliverables: local `.eml` extraction is already supported in the browser. Future automation must use a legitimate, user-configured mechanism, keep message content local and discard it after extracting reviewed links.
+Deliverables: local `.eml` extraction is supported in the browser (M3-01) and automatically in the worker via the local `DATA_DIR/alerts/` drop folder (M3-02). Message content stays local, is never logged or stored, and `.eml` files are deleted immediately after extracting supported vacancy links.
+
+Status: Milestone 3 deliverables (M3-01 and M3-02) are complete.
 
 ### Milestone 4 — Dashboard, reports and daily workflow
 

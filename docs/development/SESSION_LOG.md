@@ -639,3 +639,39 @@ Read `CURRENT_STATE.md`, `TASKS.md` and `NEXT_SESSION.md`. No implementation tas
 ### Next session
 
 Read `CURRENT_STATE.md`, `TASKS.md` and `NEXT_SESSION.md`. No implementation task is currently unblocked. Do not access production or migrate/deploy without explicit authorisation and a verified backup; keep ITJobs paused and do not add another provider without a new official audit.
+
+
+## 2026-12-27 - Session 14: Authorised local database backup, migration and diagnostics
+
+### Starting point
+
+- Continued on branch `main` from clean, synced commit `8954609 docs: record session 13 E2E coverage checkpoint`.
+- User explicitly authorised backing up, migrating and diagnosing the local `data/jobfinder.db` (M9-04 local).
+
+### Work completed
+
+- Verified no JobFinder API/worker processes were running.
+- Observed `npm run db:backup` refuses pre-migration databases via `assertSchemaCurrent`, so created a verified pre-migration SQLite online backup under `data/backups/` (`journal_mode = delete`, `integrity_check = ok`, `foreign_key_check` empty).
+- Ran `npm run db:migrate` to bring `data/jobfinder.db` up to date (including additive migrations 0009-0012).
+- Ran `npm run db:backup` post-migration to verify the current-schema backup snapshot.
+- Ran read-only `npm run jobs:diagnose` (`MATCH_VERSION` 3, 401 opportunities, 0 analysis failures).
+- Updated `CURRENT_STATE.md`, `KNOWN_ISSUES.md` (KI-02 resolved locally), `TEST_REPORT.md`, `NEXT_SESSION.md` and this log. No source code, remote production server, commit or push was touched.
+
+### Verification
+
+- `npm run db:migrate`: exited 0 (`Database is up to date.`).
+- `npm run db:backup`: exited 0 (verified post-migration snapshot under `data/backups/`).
+- `npm run jobs:diagnose`: exited 0 (read-only; `MATCH_VERSION` 3, 401 opportunities, 0 analysis failures).
+
+### Open items
+
+- M3-02 mailbox/alert automation remains blocked pending a legitimate authorised mechanism and private user configuration.
+- Remote/production M9-04 deployment remains blocked pending explicit production authorisation.
+
+### M3-02 continuation (same session)
+
+- Shared `references()` moved to `packages/shared/src/links.ts` and re-exported by `apps/web/src/links.ts` to eliminate duplication.
+- Added `apps/server/src/modules/discovery/alerts.ts` (`processAlertFolder`), integrated into `apps/server/src/worker/worker.ts` inside an isolated `try/catch`.
+- Worker scans `DATA_DIR/alerts/` (non-recursive, regular `.eml` files only, max 2 MB, max 20/tick), extracts supported canonical references, inserts controlled facts via `insert()`, and immediately deletes processed/oversized/invalid `.eml` files without logging filenames, subjects, senders or bodies.
+- Added `alerts.test.ts` and worker integration test in `worker.test.ts`; updated `TASKS.md` (M3-02 `done`), `CURRENT_STATE.md`, `KNOWN_ISSUES.md` (KI-09), `MASTER_PLAN.md`, `NEXT_SESSION.md`, `TEST_REPORT.md` and `docs/architecture/{DISCOVERY,PRIVACY}.md`.
+- Verified: targeted 3 files (`18 passed`), `npm run build` (`141` modules), `npm test -- --reporter=dot` (`53` files, `1866 passed`, `3 skipped`, `64.99 s`), `npm run test:e2e` (4 viewports, passed).

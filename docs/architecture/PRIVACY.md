@@ -58,7 +58,7 @@ Never weaken these checks or expose the API/dev proxy beyond loopback/Tailscale.
 
 - Public feeds/APIs only, with verified official documentation and permissions before adding adapters.
 - No authenticated scraping, fake accounts, cookies/session automation, recruiter messaging or automatic application submission.
-- Local `.eml` alert parsing stays in the browser; content is discarded after link review.
+- Local `.eml` alert parsing stays in the browser or the worker's `DATA_DIR/alerts/` drop folder; original `.eml` files are deleted immediately after link extraction and message content/headers/filenames are never stored or logged.
 - Provider attribution/rate limits and canonical link rules are respected.
 
 ## Backups and data lifecycle

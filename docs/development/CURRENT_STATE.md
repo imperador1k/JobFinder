@@ -1,6 +1,6 @@
 # Current state
 
-Last verified: 2026-12-27 (session 13, extended local browser E2E coverage; build, full suite and browser E2E passed). This is the concise snapshot; detailed history is in `SESSION_LOG.md`, decisions in `DECISIONS.md`, and backlog in `TASKS.md`.
+Last verified: 2026-12-27 (session 14, local database backup/migration/diagnostics and M3-02 local `.eml` alert folder automation; build, full suite and browser E2E passed). This is the concise snapshot; detailed history is in `SESSION_LOG.md`, decisions in `DECISIONS.md`, and backlog in `TASKS.md`.
 
 ## Repository and environment
 
@@ -11,14 +11,14 @@ Last verified: 2026-12-27 (session 13, extended local browser E2E coverage; buil
 - Current Windows runtime path: `C:\Users\User\AppData\Local\JobFinder\node-v24.24.0-win-x64\node.exe`.
 - System Node on this workstation is v26 and incompatible with the repository engine.
 - Stack: TypeScript 7.0.2, Fastify 5, React, Vite 8.4.2, SQLite/better-sqlite3, Drizzle, Zod, Pino, Vitest 5.1.2, Playwright/Chromium, optional Groq and optional Telegram notifications.
-- Local `data/jobfinder.db` exists but predates current migrations. It was not migrated or modified.
-- Production was not accessed in this session.
+- Local `data/jobfinder.db` was backed up (pre-migration verified snapshot and post-migration `npm run db:backup`), migrated cleanly to the current schema (`npm run db:migrate`, including additive migrations 0009-0012) and verified with read-only `npm run jobs:diagnose` (`MATCH_VERSION` 3, 401 opportunities, 0 analysis failures).
+- Any separate production server was not accessed in this session.
 
 ## Product baseline
 
 - Discovery providers: SmartRecruiters (BoschGroup, Devoteam, NatixisInPortugal, AlterSolutions, Devexperts, Eurofins), Greenhouse (Cloudflare, Feedzai, Datadog, PagerDuty, Talkdesk), public Ashby boards (EverAI, Zego, Ashby), Jobicy, Remotive and Himalayas.
 - Provider audit/integration (M2-01/M2-03, sessions 11-12): Himalayas is the only new provider approved and integrated, under official API/terms conditions (ADR-023/024). It uses bounded public API polling, optional private server-side key, validated official `applicationLink`, visible source credit, controlled-facts-only storage and expiry/closed-job handling. Adzuna remains conditional; Remote OK, Lever, EURES, Recruitee, Workable, Teamtailor, Personio, enterprise ATS, The Muse and Portuguese/EU portals remain unverified/not ready; We Work Remotely and Landing.Jobs are rejected for persistent storage. ITJobs remains paused.
-- Manual ingress: direct listing links and local `.eml` alert link extraction in the browser; original email stays local and is discarded after review.
+- Manual and automated local alert ingress: direct listing links, local `.eml` alert link extraction in the browser, and worker-side processing of local `.eml` files dropped into `DATA_DIR/alerts/` (`modules/discovery/alerts.ts`, max 2 MB, max 20/tick), which extracts only supported links via shared `references()` and deletes the original `.eml` files immediately without logging or storing email content.
 - Description analysis: persistent queue in the worker for SmartRecruiters, Greenhouse, public Ashby and Jobicy; only controlled codes and bounded numbers are stored.
 - Candidate profile: structured profile v2 at `data/cv/profile.json` is the source of truth; legacy migration is supported without inventing facts. Optional structured availability date ranges are edited in "O meu CV" and persisted additively in the same JSON file.
 - CV workflow: offline Chromium PDF rendering, deterministic local selection, optional Groq selection/assisted writing, archived CV versions with status.
@@ -158,24 +158,24 @@ $env:Path = "$env:LOCALAPPDATA\JobFinder\node-v24.24.0-win-x64;$env:Path"
 ## Known limitations and blocked work
 
 - Full suite occasionally times out under parallel load in `logging.test.ts`, `processes.test.ts`, `render.test.ts` or `sources/itjobs/client.test.ts`; affected files pass in isolation (see `KNOWN_ISSUES.md` KI-01).
-- Production metrics and production diagnosis remain unverified until an authorised deployment runs migrations (including additive 0009-0012) and diagnostics with production `DATA_DIR`.
+- Production metrics and remote production diagnosis remain unverified until an authorised production deployment runs migrations and diagnostics with production `DATA_DIR`. Local `data/jobfinder.db` is now migrated and diagnosed (401 opportunities, 0 analysis failures, `MATCH_VERSION` 3).
 - Himalayas refresh is deliberately bounded to four search pages, two browse pages and eight per-job status checks per successful daily refresh, so older listings outside that window may not be discovered. All other new providers remain blocked/unverified or rejected.
-- Mailbox/alert automation is blocked pending a legitimate authorised mechanism and private user configuration.
+- Mailbox automation beyond local `.eml` browser extraction and the local `DATA_DIR/alerts/` drop folder (such as remote IMAP/OAuth) is not implemented; core operation does not depend on remote mailbox access.
 - Browser E2E covers manual details, evaluation/experience/role/text filters, profile availability editor persistence with matching invariance, manual Himalayas link and synthetic `.eml` alert import, application state, application checklist/cover-letter/state history, learning-plan aggregate panel, preference history/restore, CV preview/archive/download and the four required viewports; remaining gaps include the full profile/settings fields beyond availability, optional Groq modes and live provider search flows (see `KNOWN_ISSUES.md` KI-05).
 - The local browser E2E requires a locally installed Playwright Chromium (or `CHROMIUM_PATH`) and a free loopback port.
 - Feedback signals are heuristic, derived on read and limited to role/skills/model/district from explicit decisions; they never change scores, statuses or exclusions (see `KNOWN_ISSUES.md` KI-12).
 - Preference history keeps only the newest 50 explicit preference snapshots; it is not an autosaved draft log and has no automatic matching/ordering effect (see `KNOWN_ISSUES.md` KI-13).
 - Legacy no-profile preference fallback remains 1.0 by design; review in a later matching increment if desired.
-- Telegram notifications are optional aggregate daily summaries only, read configuration at worker startup and have no browser UI or real-time/per-vacancy alerts (see `KNOWN_ISSUES.md` KI-14). Mailbox automation beyond local `.eml` extraction is not implemented; core operation does not depend on either.
+- Telegram notifications are optional aggregate daily summaries only, read configuration at worker startup and have no browser UI or real-time/per-vacancy alerts (see `KNOWN_ISSUES.md` KI-14). Remote mailbox automation (IMAP/OAuth) is not implemented; local `.eml` extraction in the browser and `DATA_DIR/alerts/` worker ingestion cover local alert files without credentials (see `KNOWN_ISSUES.md` KI-09).
 - Cover-letter drafts are deterministic local template text without AI variants or automatic contact insertion; only two checklist items are manually tickable and state history records explicit PATCH transitions (see `KNOWN_ISSUES.md` KI-15).
 - The learning plan is an aggregate deterministic heuristic without personalised sequencing, course links or progress tracking; it never affects matching or rankings (see `KNOWN_ISSUES.md` KI-16).
 
 ## Immediate next priority
 
-Milestone 1, M4, all defined Milestone 5 tasks, M6-01, M7-02, M8-01, M9-01 through M9-03 and M2-01/M2-03 are complete.
+Milestone 1, M2-01/M2-03, M3-01/M3-02, M4, M5, M6-01, M7-01/02, M8-01 and M9-01 through M9-03 are complete, and the local `data/jobfinder.db` was backed up, migrated and diagnosed on 2026-12-27.
 
-1. No additional implementation task is currently unblocked in `TASKS.md`: M3-02 awaits a legitimate authorised mailbox/alert mechanism; M9-04 requires explicit deployment authorisation.
-2. For any authorised deployment, first verify a backup, stop API/worker, apply migrations 0009-0012, restart and run `npm run jobs:diagnose` with the intended `DATA_DIR`. No production access or migration has been performed.
+1. No implementation task is currently unblocked in `TASKS.md`: only remote/production `M9-04` remains pending explicit production authorisation.
+2. For any authorised production deployment, first verify a backup, stop API/worker, apply migrations 0009-0012, restart and run `npm run jobs:diagnose` with the intended `DATA_DIR`. No remote production access has been performed.
 3. Do not add another provider without a new official audit. Future personalisation/application/learning changes must stay explicit/ordering/aggregate-only as applicable and never bypass hard exclusions, blocking gaps or unknown facts.
 
 ## Non-negotiable reminders
