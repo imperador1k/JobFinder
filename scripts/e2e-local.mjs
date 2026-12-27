@@ -682,6 +682,227 @@ try {
     await layoutContext.close();
   }
 
+  // 6. Filters, profile availability editor and manual/alert link import (fresh context, same synthetic data).
+  const featureContext = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    extraHTTPHeaders: headers,
+  });
+  const featurePage = await featureContext.newPage();
+  featurePage.setDefaultTimeout(45000);
+  const featureErrors = [];
+  watchErrors(featurePage, featureErrors);
+  await featurePage.goto(origin + '/', { waitUntil: 'networkidle' });
+  await waitCardCount(featurePage, 2);
+  assert.equal(await card(featurePage, '201').count(), 1);
+  assert.equal(await card(featurePage, '202').count(), 1);
+  assert.equal(await card(featurePage, '204').count(), 0);
+
+  const evaluationSelect = featurePage.locator('select[aria-label="Avaliação"]');
+  const experienceSelect = featurePage.locator('select[aria-label="Experiência exigida"]');
+  const roleSelect = featurePage.locator('#role-filter');
+  const searchInput = featurePage.locator('input[aria-label="Filtrar"]');
+
+  await evaluationSelect.selectOption('excluded');
+  await waitCardCount(featurePage, 1);
+  assert.equal(await card(featurePage, '204').count(), 1);
+  assert.match((await card(featurePage, '204').locator('.tag').textContent()) ?? '', /Incompatível/);
+  assert.match((await featurePage.locator('.filterHelp').textContent()) ?? '', /Excluídas \/ incompatíveis/);
+
+  await evaluationSelect.selectOption('all');
+  await roleSelect.selectOption('preferred');
+  await waitCardCount(featurePage, 3);
+  await roleSelect.selectOption('unknown');
+  await waitCardCount(featurePage, 0);
+  assert.match((await featurePage.locator('.empty').textContent()) ?? '', /Sem vagas nesta seleção/);
+  await roleSelect.selectOption('preferred');
+  await waitCardCount(featurePage, 3);
+
+  await searchInput.fill('docker remoto');
+  await waitCardCount(featurePage, 1);
+  assert.equal(await card(featurePage, '202').count(), 1);
+  await searchInput.fill('');
+  await waitCardCount(featurePage, 3);
+
+  await experienceSelect.selectOption('above');
+  await waitCardCount(featurePage, 0);
+  assert.match((await featurePage.locator('.empty').textContent()) ?? '', /Sem vagas nesta seleção/);
+  await experienceSelect.selectOption('any');
+  await waitCardCount(featurePage, 3);
+  await showAll(featurePage);
+  await waitCardCount(featurePage, 3);
+
+  // 6a. Profile availability editor persists to profile.json without altering matching.
+  const discoveryBeforeProfile = await apiGet('/api/v1/discovery');
+  await featurePage.locator('header').getByRole('button', { name: 'O meu CV' }).click();
+  const cvDialog = featurePage.locator('dialog');
+  await cvDialog.locator('form.resume-form').waitFor({ state: 'visible' });
+  await featurePage.waitForFunction(() =>
+    [...document.querySelectorAll('dialog form.resume-form label')].some(
+      (label) =>
+        label.textContent?.trim().startsWith('Nome completo') &&
+        label.querySelector('input')?.value === 'Example Candidate',
+    ),
+  );
+  await cvDialog.getByRole('button', { name: '+ Adicionar intervalo' }).click();
+  const availabilityRow = cvDialog
+    .locator('.row')
+    .filter({ has: featurePage.locator('input[type="date"]') })
+    .last();
+  const availabilityDates = availabilityRow.locator('input[type="date"]');
+  await availabilityDates.nth(0).fill('2026-01-01');
+  await availabilityDates.nth(1).fill('2030-12-31');
+  await availabilityRow.locator('select').selectOption('available');
+  await availabilityRow.getByPlaceholder('Ex.: aulas, part-time, férias').fill('Teste sintético');
+  const todayStatus = cvDialog.locator('p.hint[role="status"]');
+  await featurePage.waitForFunction(() =>
+    document.querySelector('dialog p.hint[role="status"]')?.textContent?.includes('Disponível'),
+  );
+  assert.match((await todayStatus.textContent()) ?? '', /Hoje \(\d{4}-\d{2}-\d{2}\): Disponível — Teste sintético\./);
+  await cvDialog.getByRole('button', { name: 'Guardar perfil de CV' }).click();
+  await cvDialog.waitFor({ state: 'hidden' });
+  const profileNotice = (await featurePage.locator('article [role="status"]').first().textContent())?.trim();
+  assert.equal(profileNotice, 'Perfil guardado. Já podes gerar o CV em cada vaga.');
+  const savedProfile = JSON.parse(readFileSync(profilePath, 'utf8'));
+  assert.equal(savedProfile.personal.fullName, 'Example Candidate');
+  assert.equal(savedProfile.skills.length, 2);
+  assert.equal(savedProfile.projects.length, 1);
+  assert.equal(savedProfile.personal.availabilityRanges.length, 1);
+  const savedRange = savedProfile.personal.availabilityRanges[0];
+  assert.equal(typeof savedRange.id, 'string');
+  assert.ok(savedRange.id.length > 0);
+  assert.deepEqual(
+    { start: savedRange.start, end: savedRange.end, kind: savedRange.kind, note: savedRange.note },
+    { start: '2026-01-01', end: '2030-12-31', kind: 'available', note: 'Teste sintético' },
+  );
+  const discoveryAfterProfile = await apiGet('/api/v1/discovery');
+  assert.deepEqual(
+    discoveryAfterProfile.items.map(({ source, id, match }) => ({
+      source,
+      id,
+      status: match.status,
+      score: match.score,
+    })),
+    discoveryBeforeProfile.items.map(({ source, id, match }) => ({
+      source,
+      id,
+      status: match.status,
+      score: match.score,
+    })),
+  );
+  assert.deepEqual(discoveryAfterProfile.preferences, discoveryBeforeProfile.preferences);
+
+  await featurePage.reload({ waitUntil: 'networkidle' });
+  await featurePage.locator('header').getByRole('button', { name: 'O meu CV' }).click();
+  const reloadedDialog = featurePage.locator('dialog');
+  await reloadedDialog.locator('form.resume-form').waitFor({ state: 'visible' });
+  await featurePage.waitForFunction(() => {
+    const row = document.querySelector('dialog form.resume-form .row');
+    return row?.querySelector('input[type="date"]')?.value === '2026-01-01';
+  });
+  const reloadedRow = reloadedDialog
+    .locator('.row')
+    .filter({ has: featurePage.locator('input[type="date"]') })
+    .last();
+  assert.equal(await reloadedRow.locator('input[type="date"]').nth(0).inputValue(), '2026-01-01');
+  assert.equal(await reloadedRow.locator('input[type="date"]').nth(1).inputValue(), '2030-12-31');
+  assert.equal(
+    await reloadedRow.getByPlaceholder('Ex.: aulas, part-time, férias').inputValue(),
+    'Teste sintético',
+  );
+  await reloadedDialog.getByRole('button', { name: 'Fechar' }).click();
+  await reloadedDialog.waitFor({ state: 'hidden' });
+
+  // 6b. Manual Himalayas link and synthetic .eml alert import (no network fetch).
+  const discoveryBeforeImport = await apiGet('/api/v1/discovery');
+  await featurePage.getByRole('button', { name: '+ Adicionar' }).click();
+  const importDialog = featurePage.locator('dialog');
+  await importDialog.getByRole('heading', { name: 'Adicionar vagas' }).waitFor({ state: 'visible' });
+  const linksTextarea = importDialog.locator('textarea');
+  await linksTextarea.fill('https://example.org/jobs/123');
+  await importDialog.getByRole('alert').filter({ hasText: 'Nenhum link suportado' }).waitFor();
+  assert.equal(
+    await importDialog.getByRole('button', { name: 'Adicionar vagas (0/100)' }).isDisabled(),
+    true,
+  );
+  await linksTextarea.fill(
+    'https://himalayas.app/companies/example-co/jobs/junior-backend-developer?utm_source=api',
+  );
+  await importDialog.locator('details summary', { hasText: 'Links reconhecidos (1)' }).waitFor();
+  const alertPath = join(folder, 'synthetic-alert.eml');
+  writeFileSync(
+    alertPath,
+    [
+      'From: alerts@example.org',
+      'To: candidate@example.org',
+      'Subject: Synthetic job alert',
+      'MIME-Version: 1.0',
+      'Content-Type: text/plain; charset=utf-8',
+      '',
+      'https://www.linkedin.com/jobs/view/1234567890/',
+      '',
+    ].join('\n'),
+  );
+  await importDialog.locator('input[type="file"]').setInputFiles(alertPath);
+  await featurePage.waitForFunction(() => {
+    const value = document.querySelector('dialog textarea')?.value ?? '';
+    return value.includes('https://www.linkedin.com/jobs/view/1234567890');
+  });
+  const importDetails = importDialog.locator('details');
+  assert.match((await importDetails.locator('summary').textContent()) ?? '', /Links reconhecidos \(2\)/);
+  const recognizedText = (await importDetails.textContent()) ?? '';
+  assert.match(recognizedText, /Himalayas #example-co\/junior-backend-developer/);
+  assert.match(recognizedText, /LinkedIn #1234567890/);
+  await importDialog.getByRole('button', { name: 'Adicionar vagas (2/100)' }).click();
+  await importDialog.waitFor({ state: 'hidden' });
+  const importNotice = (await featurePage.locator('article [role="status"]').first().textContent())?.trim();
+  assert.equal(importNotice, '2 novas vagas adicionadas. Ligações repetidas foram ignoradas.');
+  await waitCardCount(featurePage, 5);
+  const himalayasCard = featurePage
+    .locator('.card')
+    .filter({ hasText: 'Himalayas #example-co/junior-backend-developer' });
+  await himalayasCard.waitFor({ state: 'visible' });
+  assert.match((await himalayasCard.textContent()) ?? '', /Incompleta/);
+  assert.equal(
+    await himalayasCard.getByRole('link', { name: /Abrir candidatura/ }).getAttribute('href'),
+    'https://himalayas.app/companies/example-co/jobs/junior-backend-developer',
+  );
+  const linkedinCard = featurePage.locator('.card').filter({ hasText: 'LinkedIn #1234567890' });
+  await linkedinCard.waitFor({ state: 'visible' });
+  assert.equal(
+    await linkedinCard.getByRole('link', { name: /Abrir candidatura/ }).getAttribute('href'),
+    'https://www.linkedin.com/jobs/view/1234567890/',
+  );
+  const discoveryAfterImport = await apiGet('/api/v1/discovery');
+  assert.equal(discoveryAfterImport.items.length, discoveryBeforeImport.items.length + 2);
+  const himalayasItem = discoveryAfterImport.items.find(
+    (item) => item.source === 'Himalayas' && item.id === 'example-co/junior-backend-developer',
+  );
+  assert.equal(
+    himalayasItem?.applicationUrl,
+    'https://himalayas.app/companies/example-co/jobs/junior-backend-developer',
+  );
+  assert.equal(himalayasItem?.state, 'new');
+  assert.equal(himalayasItem?.match.status, 'incomplete');
+  const linkedinItem = discoveryAfterImport.items.find(
+    (item) => item.source === 'LinkedIn' && item.id === '1234567890',
+  );
+  assert.equal(linkedinItem?.state, 'new');
+  assert.equal(linkedinItem?.applicationUrl, 'https://www.linkedin.com/jobs/view/1234567890/');
+
+  // Duplicate link import is ignored and leaves stored items/cards unchanged.
+  await featurePage.getByRole('button', { name: '+ Adicionar' }).click();
+  await importDialog.getByRole('heading', { name: 'Adicionar vagas' }).waitFor({ state: 'visible' });
+  await linksTextarea.fill('https://himalayas.app/companies/example-co/jobs/junior-backend-developer');
+  await importDialog.locator('details summary', { hasText: 'Links reconhecidos (1)' }).waitFor();
+  await importDialog.getByRole('button', { name: 'Adicionar vagas (1/100)' }).click();
+  await importDialog.waitFor({ state: 'hidden' });
+  const duplicateNotice = (await featurePage.locator('article [role="status"]').first().textContent())?.trim();
+  assert.equal(duplicateNotice, '0 novas vagas adicionadas. Ligações repetidas foram ignoradas.');
+  await waitCardCount(featurePage, 5);
+  assert.equal((await apiGet('/api/v1/discovery')).items.length, discoveryAfterImport.items.length);
+  assert.deepEqual(featureErrors, []);
+  await featureContext.close();
+
   console.log(
     JSON.stringify(
       {
