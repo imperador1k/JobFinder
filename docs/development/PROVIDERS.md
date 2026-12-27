@@ -13,6 +13,7 @@ Last audit: 2026-12-26 (session 11, M2-01), official provider documentation and 
 | SmartRecruiters | Employer public postings API | None | Bounded pagination for six configured employers; controlled facts only. | Integrated. Description analysis supported. |
 | Greenhouse | Employer public board API | None | Five configured employers; Portugal/location metadata; no descriptions persisted. | Integrated. Description analysis supported. |
 | Ashby | Public posting API | None | Three configured public boards; original Ashby URL retained. | Integrated. Description analysis supported. |
+| Himalayas | Official public JSON API + optional private API key | None required; optional server-side key (`HIMALAYAS_API_KEY` or `DATA_DIR/.env.himalayas`) raises limits | At most one successful refresh per 24h; four search pages + two browse pages + eight tracked-job status checks; controlled facts, dates and validated official `applicationLink` only; visible attribution; expired/closed jobs marked without losing manual state; no description analysis (title facts only). | Integrated and tested under ADR-023/024. |
 
 ## Manual or local-only paths
 

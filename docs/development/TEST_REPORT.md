@@ -1,14 +1,14 @@
 # Test report
 
-Latest verification: 2026-12-26 (session 12, M2-03 Himalayas adapter). Environment: Windows, Node.js 24.24.0 from `%LOCALAPPDATA%\JobFinder\node-v24.24.0-win-x64`, TypeScript 7.0.2, Vitest 5.1.2, Vite 8.4.2, Playwright Chromium.
+Latest verification: 2026-12-27 (final session 12 checkpoint, M2-03 Himalayas adapter). Environment: Windows, Node.js 24.24.0 from `%LOCALAPPDATA%\JobFinder\node-v24.24.0-win-x64`, TypeScript 7.0.2, Vitest 5.1.2, Vite 8.4.2, Playwright Chromium.
 
 ## Session 12 Himalayas adapter verification
 
 - Focused provider/store/route/privacy/migration/application tests: 9 files, 136 passed.
 - `npm run build`: passed; `tsc -b` and Vite production build (140 modules).
-- `npm test -- --reporter=dot --maxWorkers=2`: passed; 52 files, 1862 passed, 3 skipped.
+- `npm test -- --reporter=dot`: passed; 52 files, 1862 passed, 3 skipped (~43.6 s). An earlier session 12 run with `--maxWorkers=2` passed with the same counts.
 - `npm run test:e2e`: passed on temporary synthetic data; manual details, application checklist/cover-letter/state history, skill gaps, preference history/restore, CV flows and 375/390/768/1440 px checks all completed without browser console/page errors.
-- No live Himalayas requests/credentials, provider quotas, production access, database migration, commit, push or deployment were used.
+- No live Himalayas requests/credentials, provider quotas, production access or database migration were used. The implementation and verification work was committed and pushed to `origin/main` as `894e2fe`, followed by a docs-only checkpoint.
 - `git diff --check`: passed after the final documentation updates.
 
 ## Session 11 provider audit verification

@@ -43,8 +43,8 @@ browser -> Tailscale Serve / Vite dev proxy -> API 127.0.0.1:4310 -> SQLite (DAT
 ## Storage model (high level)
 
 - `jobs` / `job_listings` / `source_syncs`: legacy ITJobs-oriented ingestion tables (paused).
-- `opportunities`: discovered/manual vacancies keyed by source + external ID, with JSON details, state, dates and application URL.
-- `discovery_settings`: single-row preferences, report, lease and daily search markers.
+- `opportunities`: discovered/manual vacancies keyed by source + external ID, with JSON details, state, dates, application URL and optional provider expiry.
+- `discovery_settings`: single-row preferences, report, lease, daily search and provider refresh markers.
 - `preference_history`: explicit saved preference snapshots (newest 50, validated controlled fields) restored through the normal preferences update.
 - `telegram_state`: singleton timestamps and attempt counters for optional Telegram daily notifications; no secrets, candidate or vacancy data.
 - `opportunity_analyses`: persistent per-opportunity analysis state, attempts, retry schedule, extractor version and manual fields.
@@ -70,5 +70,6 @@ browser -> Tailscale Serve / Vite dev proxy -> API 127.0.0.1:4310 -> SQLite (DAT
 - Fixed-code logging; no identities or raw requests in logs.
 - Privacy-safe diagnostics with aggregate counts only.
 - Optional AI/Telegram integrations are opt-in and never required for core operation.
+- The optional Himalayas API key is private server-side configuration only; Himalayas listings are not passed to third parties.
 
 See `MATCHING.md`, `DISCOVERY.md` and `PRIVACY.md` for details.

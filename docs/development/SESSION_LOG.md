@@ -566,7 +566,7 @@ Read `CURRENT_STATE.md`, `TASKS.md` and `NEXT_SESSION.md`. Implement M2-03 for H
 
 - Continued on branch `main` from `e332369 test: add reproducible local browser E2E validation`; preserved the extensive pre-existing uncommitted M5-03, M6-01, M7-02, M8-01 and provider-audit changes.
 - The task register still marked M2-03 as `next`, while the worktree already contained the Himalayas adapter, migration 0012, integration tests and visible source attribution. Reviewed these changes against ADR-023 before updating task status.
-- No production server, live provider credentials/quota, old local database, commit, push, merge or deployment was accessed/used.
+- No production server, live provider credentials/quota, old local database, merge or deployment was accessed/used during implementation; the completed implementation and earlier pending milestones were later committed and pushed as `894e2fe` (see release checkpoint below).
 
 ### Work completed
 
@@ -581,7 +581,7 @@ Read `CURRENT_STATE.md`, `TASKS.md` and `NEXT_SESSION.md`. Implement M2-03 for H
 - `npm run build`: passed; TypeScript build plus production Vite bundle (140 modules).
 - `npm test -- --reporter=dot --maxWorkers=2`: passed; 52 files, 1862 passed, 3 skipped.
 - `npm run test:e2e`: passed using temporary synthetic data, including application tracking and 375/390/768/1440 px layouts with no browser console/page errors.
-- No live Himalayas calls, production access, database migration, commit, push, merge or deployment.
+- No live Himalayas calls, production access, database migration, merge or deployment. Implementation and verification were committed and pushed to `origin/main` as `894e2fe`; the final docs-only checkpoint commit follows it.
 
 ### Decisions
 
@@ -591,7 +591,13 @@ Read `CURRENT_STATE.md`, `TASKS.md` and `NEXT_SESSION.md`. Implement M2-03 for H
 
 - M3-02 mailbox/alert automation is blocked pending a legitimate authorised mechanism and private configuration.
 - M9-04 deployment remains blocked pending explicit authorisation; migrations 0009-0012 and production diagnostics await an authorised, backed-up deployment. The old local `data/jobfinder.db` remains untouched.
-- The worktree still contains uncommitted changes from earlier milestones; no commit was made.
+- Worktree changes from earlier milestones and M2-03 were committed and pushed to `origin/main` as `894e2fe`; the final verification/checkpoint on 2026-12-27 is recorded below.
+
+### Release checkpoint (2026-12-27)
+
+- Committed and pushed all pending M5-03, M6-01, M7-02, M8-01, M2-01 and M2-03 changes to `origin/main` as `894e2fe feat: Provider permission and official documentation audit`; working tree was clean and the branch synced before this docs-only checkpoint commit.
+- Re-verified on Node.js 24.24.0: focused provider/integration/database suite 9 files, 136 passed; `npm run build` passed; `npm test -- --reporter=dot` passed with 52 files, 1862 passed, 3 skipped; `npm run test:e2e` passed with temporary synthetic data at 375/390/768/1440 px and no console/page errors; `git diff --check` clean.
+- This docs-only checkpoint corrects stale uncommitted notes, adds Himalayas privacy/storage details, lists Himalayas in the integrated provider tables and is committed/pushed to `origin/main`. No production access, live provider credentials/quota, database migration or deployment occurred.
 
 ### Next session
 

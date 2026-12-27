@@ -1,12 +1,12 @@
 # Current state
 
-Last verified: 2026-12-26 (session 12, M2-03 Himalayas adapter; build, full suite and browser E2E passed). This is the concise snapshot; detailed history is in `SESSION_LOG.md`, decisions in `DECISIONS.md`, and backlog in `TASKS.md`.
+Last verified: 2026-12-27 (final session 12 checkpoint, M2-03 Himalayas adapter; focused tests, build, full suite and browser E2E passed). This is the concise snapshot; detailed history is in `SESSION_LOG.md`, decisions in `DECISIONS.md`, and backlog in `TASKS.md`.
 
 ## Repository and environment
 
 - Branch: `main`.
-- Latest commit: `e332369 test: add reproducible local browser E2E validation` (includes M5-02 and M9-03).
-- Working tree contains uncommitted M5-03 (explicit preference history), M6-01 (optional Telegram notifications), M7-02 (application checklist, status history and truthful cover-letter drafts), M8-01 (aggregate learnable skill gaps), M2-01 provider audit and M2-03 Himalayas integration; check `git status` before continuing. No commit was made.
+- Latest feature commit: `894e2fe feat: Provider permission and official documentation audit` (includes M5-03 explicit preference history, M6-01 optional Telegram notifications, M7-02 application preparation, M8-01 aggregate learnable skill gaps, M2-01 provider audit and M2-03 Himalayas integration); a docs-only checkpoint follows on `main`.
+- Branch `main` is synced with `origin/main`; working tree is clean. Earlier milestone work is committed and pushed; check `git status` before continuing.
 - Node.js 24.24.0 is required (`engines: >=24 <25`).
 - Current Windows runtime path: `C:\Users\User\AppData\Local\JobFinder\node-v24.24.0-win-x64\node.exe`.
 - System Node on this workstation is v26 and incompatible with the repository engine.
@@ -142,9 +142,9 @@ $env:Path = "$env:LOCALAPPDATA\JobFinder\node-v24.24.0-win-x64;$env:Path"
 
 - Focused Himalayas/provider/store/route/privacy/migration/application checks: 9 files, 136 passed.
 - `npm run build`: passed; TypeScript compilation and production web bundle (140 modules).
-- Full `npm test -- --reporter=dot --maxWorkers=2`: passed; 52 files, 1862 passed, 3 skipped.
+- Full `npm test -- --reporter=dot`: passed; 52 files, 1862 passed, 3 skipped (~43.6 s); an earlier session 12 run with `--maxWorkers=2` passed with the same counts.
 - `npm run test:e2e`: passed using temporary synthetic data; manual/application/CV/preferences/learning-plan flows and 375/390/768/1440 px layouts; no console/page errors.
-- No production access, provider credential/quota use, old local DB migration, commit, push or deployment.
+- Implementation committed and pushed to `origin/main` as `894e2fe`, followed by a docs-only checkpoint; no production access, provider credential/quota use, old local DB migration or deployment.
 - `git diff --check`: passed after the final documentation updates.
 
 ## Known limitations and blocked work
