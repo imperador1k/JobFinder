@@ -10,7 +10,7 @@ Read in this order:
 
 ## First actions
 
-1. Run `git status --short`, `git branch --show-current` and `git log --oneline -5`. The worktree should be clean and `main` synced with `origin/main`; latest feature commit is `894e2fe feat: Provider permission and official documentation audit` (includes M5-03, M6-01, M7-02, M8-01, M2-01 and M2-03), followed by a docs-only checkpoint. Preserve any new uncommitted work before editing.
+1. Run `git status --short`, `git branch --show-current` and `git log --oneline -5`. The worktree should be clean and `main` synced with `origin/main`; latest feature commit is `18f15ef test: extend local browser E2E coverage for filters, profile dates and link import` (session 13), after `894e2fe feat: Provider permission and official documentation audit` (M5-03, M6-01, M7-02, M8-01, M2-01 and M2-03), followed by a docs-only checkpoint. Preserve any new uncommitted work before editing.
 2. Set the Node 24 PATH on Windows:
 
 ```powershell
@@ -55,7 +55,8 @@ Milestone 1, M4, all defined Milestone 5 tasks, M6-01, M7-02, M8-01, M9-01 throu
 - System Node is v26 and violates `engines` (`>=24 <25`). Always use Node 24.
 - Full suite occasionally hits parallel timeouts/flakes in `logging.test.ts`, `processes.test.ts`, `render.test.ts` or `sources/itjobs/client.test.ts`; see `KNOWN_ISSUES.md` KI-01. Affected files pass in isolation and the full rerun passes.
 - Session 12 verification passed: focused 9 files/136 tests, `npm run build`, full `npm test -- --reporter=dot` (52 files, 1862 passed, 3 skipped) and synthetic browser E2E. An earlier session 12 run with `--maxWorkers=2` passed with the same full-suite counts.
-- Reproducible browser E2E: `npm run test:e2e` uses temporary synthetic `DATA_DIR`, the built web bundle served by the local API and local Chromium; it covers manual details, application state, application checklist/cover-letter/state history, aggregate learning-plan panel, preference history/restore, local CV flows and the four viewports, and never touches `data/` or external providers.
+- Session 13 verification passed: `npm run test:e2e` (which runs `npm run build`) and full `npm test -- --reporter=dot` (52 files, 1862 passed, 3 skipped, ~52 s).
+- Reproducible browser E2E: `npm run test:e2e` uses temporary synthetic `DATA_DIR`, the built web bundle served by the local API and local Chromium; it covers manual details, evaluation/experience/role/text filters, profile availability editor persistence with matching invariance, manual Himalayas link and synthetic `.eml` alert import with canonical `applicationLink` preservation and duplicate ignoring, application state, application checklist/cover-letter/state history, aggregate learning-plan panel, preference history/restore, local CV flows and the four viewports, and never touches `data/` or external providers.
 - Migrations 0009 (`preference_history`), 0010 (`telegram_state`), 0011 (`application_state_history`, `application_checklist`) and 0012 (Himalayas refresh/expiry fields) are additive and pending the next authorised deployment; old local `data/jobfinder.db` remains unmigrated until the user explicitly authorises it.
 - No production metrics have been verified. After any authorised deployment, run `npm run jobs:diagnose` with production `DATA_DIR`.
-- Session 12 implemented, verified, committed and pushed M2-03 together with the earlier pending milestones; working tree is clean and `origin/main` is up to date. No production access, deployment or database migration was performed.
+- Session 12 implemented, verified, committed and pushed M2-03 together with the earlier pending milestones; session 13 extended local browser E2E coverage and is committed as `18f15ef` with a docs-only checkpoint. Working tree is clean and `origin/main` is up to date after push. No production access, deployment or database migration was performed.

@@ -40,7 +40,7 @@ Stable IDs are used across sessions. Status values: `done`, `in_progress`, `next
 
 | ID | Task | Status | Notes |
 |---|---|---|---|
-| M3-01 | Local `.eml` link extraction | done | Browser-side parsing, message content discarded after review. |
+| M3-01 | Local `.eml` link extraction | done | Browser-side parsing, message content discarded after review; synthetic `.eml` alert extraction is exercised in the local browser E2E (session 13). |
 | M3-02 | Legitimate mailbox/alert automation | blocked | Requires authorised mechanism and private user configuration. |
 
 ## Milestone 4 — Dashboard and reports
@@ -83,5 +83,5 @@ Stable IDs are used across sessions. Status values: `done`, `in_progress`, `next
 |---|---|---|---|
 | M9-01 | Full suite at milestone | done | Session 12: 52 files, 1862 passed, 3 skipped. |
 | M9-02 | Migration and backup/restore tests on synthetic DB | done | Additive migrations through 0012 verified on synthetic databases, including Himalayas discovery settings and expiry columns; no local/production database migrated. |
-| M9-03 | Broader browser/E2E validation | done | Reproducible `npm run test:e2e` (`scripts/e2e-local.mjs`) passed in session 12 for manual conditions, application state, checklist/cover-letter/state history, aggregate learning-plan panel, preference history/restore, CV flows and 375/390/768/1440 px using temporary synthetic data; no console/page errors. |
+| M9-03 | Broader browser/E2E validation | done | Reproducible `npm run test:e2e` (`scripts/e2e-local.mjs`) passed in session 12 for manual conditions, application state, checklist/cover-letter/state history, aggregate learning-plan panel, preference history/restore, CV flows and 375/390/768/1440 px using temporary synthetic data; no console/page errors. Session 13 (`18f15ef`) extended it with evaluation/experience/role/text filters, availability editor persistence/matching invariance, manual Himalayas link and synthetic `.eml` alert import, canonical `applicationLink` preservation and duplicate ignoring. |
 | M9-04 | Authorised deployment | blocked | Requires explicit user authorisation; no deployment performed. |

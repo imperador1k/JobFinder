@@ -1,11 +1,11 @@
 # Current state
 
-Last verified: 2026-12-27 (final session 12 checkpoint, M2-03 Himalayas adapter; focused tests, build, full suite and browser E2E passed). This is the concise snapshot; detailed history is in `SESSION_LOG.md`, decisions in `DECISIONS.md`, and backlog in `TASKS.md`.
+Last verified: 2026-12-27 (session 13, extended local browser E2E coverage; build, full suite and browser E2E passed). This is the concise snapshot; detailed history is in `SESSION_LOG.md`, decisions in `DECISIONS.md`, and backlog in `TASKS.md`.
 
 ## Repository and environment
 
 - Branch: `main`.
-- Latest feature commit: `894e2fe feat: Provider permission and official documentation audit` (includes M5-03 explicit preference history, M6-01 optional Telegram notifications, M7-02 application preparation, M8-01 aggregate learnable skill gaps, M2-01 provider audit and M2-03 Himalayas integration); a docs-only checkpoint follows on `main`.
+- Latest feature commit: `18f15ef test: extend local browser E2E coverage for filters, profile dates and link import` (session 13); the previous feature commit `894e2fe feat: Provider permission and official documentation audit` includes M5-03 explicit preference history, M6-01 optional Telegram notifications, M7-02 application preparation, M8-01 aggregate learnable skill gaps, M2-01 provider audit and M2-03 Himalayas integration; a docs-only checkpoint follows on `main`.
 - Branch `main` is synced with `origin/main`; working tree is clean. Earlier milestone work is committed and pushed; check `git status` before continuing.
 - Node.js 24.24.0 is required (`engines: >=24 <25`).
 - Current Windows runtime path: `C:\Users\User\AppData\Local\JobFinder\node-v24.24.0-win-x64\node.exe`.
@@ -24,7 +24,7 @@ Last verified: 2026-12-27 (final session 12 checkpoint, M2-03 Himalayas adapter;
 - CV workflow: offline Chromium PDF rendering, deterministic local selection, optional Groq selection/assisted writing, archived CV versions with status.
 - Application preparation: per-vacancy manual checklist (derived conditions/CV/applied state plus explicit manual ticks for listing review and documents), status history recorded on explicit state changes, and deterministic truthful Portuguese cover-letter drafts grounded only in CV-visible approved profile entries and controlled vacancy facts. Drafts are not persisted, include no contact details and nothing is submitted automatically.
 - Learning plan: `Inbox.skillGaps` is derived on every read from controlled skill codes of open, non-ignored opportunities in preferred known roles without confirmed exclusions. It lists up to 20 learnable skill gaps against approved profile/matching evidence (profile skills plus public CV project/experience tags), with deterministic labels/topics, opportunity counts and integer shares. Hard-confirmed exclusions are reported separately by fixed category and never contribute learnable gaps. Without an approved profile, no learnable gaps are invented. No storage, migration or matching/ranking change.
-- Local browser E2E: `npm run test:e2e` builds the apps, seeds a temporary synthetic SQLite database and profile v2, serves the built web bundle from the local API, exercises manual details, application state, application checklist/cover-letter/state history, aggregate skill-gap panel, explicit preference history/restore and CV flows in Chromium, and checks 375/390/768/1440 px; no real data, external providers or Groq.
+- Local browser E2E: `npm run test:e2e` builds the apps, seeds a temporary synthetic SQLite database and profile v2, serves the built web bundle from the local API, exercises manual details, evaluation/experience/role/text filters, profile availability date editing and persistence with matching invariance, manual Himalayas link and synthetic `.eml` alert import with canonical `applicationLink` preservation and duplicate ignoring, application state, application checklist/cover-letter/state history, aggregate skill-gap panel, explicit preference history/restore and CV flows in Chromium, and checks 375/390/768/1440 px; no real data, external providers or Groq.
 - Dashboard: "Para mim" combines confirmed best matches and promising review-needed roles; filters, manual condition editing, CV history, application state and the manual application panel (checklist, cover-letter draft, state history) are present. The hero, sidebar and report panel show an aggregate daily review summary and stale-analysis visibility; the sidebar includes the collapsible aggregate learning-plan panel with separate confirmed-exclusion counts. Cards and the sidebar/report show feedback ordering notes derived from the candidate's own decisions, only adjusting order.
 - Preference history: explicit preference saves are versioned in SQLite (newest 50 validated snapshots) and can be restored from the Preferences dialog; restoring runs the normal preference update so hard exclusions, blocking gaps and unknown facts still decide match results. History itself never affects matching or ordering automatically.
 - Optional integrations: Groq is explicit opt-in and budgeted; optional Telegram daily aggregate notifications are implemented, disabled by default, privately configured by environment or `DATA_DIR/cv/.env.telegram`, tested with mocked `fetch` and never expose credentials to the browser/API. Himalayas works without an API key; its optional key is read from server/worker environment or private `DATA_DIR/.env.himalayas` and never stored/exposed. ITJobs importer remains paused.
@@ -147,13 +147,21 @@ $env:Path = "$env:LOCALAPPDATA\JobFinder\node-v24.24.0-win-x64;$env:Path"
 - Implementation committed and pushed to `origin/main` as `894e2fe`, followed by a docs-only checkpoint; no production access, provider credential/quota use, old local DB migration or deployment.
 - `git diff --check`: passed after the final documentation updates.
 
+## Verification in session 13 (browser E2E coverage extension)
+
+- `npm run test:e2e`: passed using temporary synthetic data; original flows plus new assertions for evaluation/experience/role/text filters, availability date editor persistence in `profile.json` with unchanged match statuses/scores and preferences, manual Himalayas link plus synthetic `.eml` alert import preserving canonical `applicationLink`, duplicate import ignoring and the four viewports with no console/page errors.
+- `npm run build` (run by E2E): passed; TypeScript compilation and production web bundle (140 modules).
+- `npm test -- --reporter=dot`: passed; 52 files, 1862 passed, 3 skipped (~52.0 s).
+- Commit `18f15ef`; no production access, live provider credentials/quota, old local DB migration or deployment.
+- `git diff --check`: passed after the final documentation updates.
+
 ## Known limitations and blocked work
 
 - Full suite occasionally times out under parallel load in `logging.test.ts`, `processes.test.ts`, `render.test.ts` or `sources/itjobs/client.test.ts`; affected files pass in isolation (see `KNOWN_ISSUES.md` KI-01).
 - Production metrics and production diagnosis remain unverified until an authorised deployment runs migrations (including additive 0009-0012) and diagnostics with production `DATA_DIR`.
 - Himalayas refresh is deliberately bounded to four search pages, two browse pages and eight per-job status checks per successful daily refresh, so older listings outside that window may not be discovered. All other new providers remain blocked/unverified or rejected.
 - Mailbox/alert automation is blocked pending a legitimate authorised mechanism and private user configuration.
-- Browser E2E covers manual details, application state, application checklist/cover-letter/state history, learning-plan aggregate panel, preference history/restore, CV preview/archive/download and the four required viewports; dashboard/feedback and availability-editor checks from sessions 4-5 remain recorded browser validations, and other views (filters, import, full settings) are not automated yet.
+- Browser E2E covers manual details, evaluation/experience/role/text filters, profile availability editor persistence with matching invariance, manual Himalayas link and synthetic `.eml` alert import, application state, application checklist/cover-letter/state history, learning-plan aggregate panel, preference history/restore, CV preview/archive/download and the four required viewports; remaining gaps include the full profile/settings fields beyond availability, optional Groq modes and live provider search flows (see `KNOWN_ISSUES.md` KI-05).
 - The local browser E2E requires a locally installed Playwright Chromium (or `CHROMIUM_PATH`) and a free loopback port.
 - Feedback signals are heuristic, derived on read and limited to role/skills/model/district from explicit decisions; they never change scores, statuses or exclusions (see `KNOWN_ISSUES.md` KI-12).
 - Preference history keeps only the newest 50 explicit preference snapshots; it is not an autosaved draft log and has no automatic matching/ordering effect (see `KNOWN_ISSUES.md` KI-13).

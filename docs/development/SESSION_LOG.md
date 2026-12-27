@@ -602,3 +602,40 @@ Read `CURRENT_STATE.md`, `TASKS.md` and `NEXT_SESSION.md`. Implement M2-03 for H
 ### Next session
 
 Read `CURRENT_STATE.md`, `TASKS.md` and `NEXT_SESSION.md`. No implementation task is currently unblocked. Do not access production or migrate/deploy without explicit authorisation and a verified backup; keep ITJobs paused and do not add another provider without a new official audit.
+
+## 2026-12-27 - Session 13: Extended local browser E2E coverage
+
+### Starting point
+
+- Continued on branch `main` from clean, synced commit `5eeaac5 docs: finalize M2-03 verification checkpoint` after explicit user request to continue.
+- Read repository instructions, current state, tasks, next-session notes, known issues and architecture notes. No formal implementation task is unblocked (M3-02 and M9-04 are blocked), so took the documented KI-05/KI-09 next step: extend offline reproducible browser E2E coverage of remaining UI flows without touching application behavior or privacy boundaries.
+- No production server, live provider credentials/quota, old local database, merge or deployment was accessed/used.
+
+### Work completed
+
+- Extended `scripts/e2e-local.mjs` (synthetic temporary `DATA_DIR` only, no external providers/Groq) with a fresh authenticated browser context:
+  - Evaluation filter (`excluded`, `all`), preferred/unknown role filter, multi-word text filter (`docker remoto`) and experience filter (`above`) with expected cards, counts, status tags and empty-state text.
+  - “O meu CV” profile editor availability date range: add range, save, verify `profile.json` retains existing identity/skills/projects plus the new range, verify reload persistence and verify match statuses/scores and preferences are unchanged (availability never affects matching).
+  - “+ Adicionar” manual import: unsupported link warning/disabled button, Himalayas link with `utm_source=api` normalized to the canonical Himalayas link preserved as `applicationUrl`/Apply `href`, synthetic `.eml` alert extraction for a LinkedIn link, import notice/counts, API state and duplicate import ignored.
+- Updated persistent docs for the session 13 verification and remaining E2E gaps: `CURRENT_STATE.md`, `TASKS.md`, `NEXT_SESSION.md`, `TEST_REPORT.md`, `KNOWN_ISSUES.md` (KI-05), `MASTER_PLAN.md` and this log. No application source, schema, migration, matching or privacy code changed.
+
+### Verification
+
+- `npm run test:e2e` (runs `npm run build`): passed; 140 modules built and all original plus new browser flows and 375/390/768/1440 px checks completed with no console/page errors.
+- `npm test -- --reporter=dot`: passed; 52 files, 1862 passed, 3 skipped (~52.0 s).
+- `git diff --check`: clean.
+- No live provider calls, production access, database migration, merge or deployment.
+
+### Decisions
+
+- Test-only increment under KI-05/M9-03: no ADR required; coverage uses synthetic data and asserts existing invariants (availability informational only, canonical Himalayas link, duplicate-import behavior, privacy boundaries unchanged).
+
+### Open items
+
+- M3-02 mailbox/alert automation remains blocked pending a legitimate authorised mechanism and private user configuration.
+- M9-04 deployment remains blocked pending explicit authorisation; migrations 0009-0012 and production diagnostics await an authorised, backed-up deployment. Old local `data/jobfinder.db` remains untouched.
+- Browser E2E now also covers filters, profile availability editor and manual/`.eml` import; remaining gaps are full profile/settings fields beyond availability, optional Groq modes and live provider search flows (KI-05).
+
+### Next session
+
+Read `CURRENT_STATE.md`, `TASKS.md` and `NEXT_SESSION.md`. No implementation task is currently unblocked. Do not access production or migrate/deploy without explicit authorisation and a verified backup; keep ITJobs paused and do not add another provider without a new official audit.

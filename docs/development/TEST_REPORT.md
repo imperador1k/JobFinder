@@ -1,6 +1,13 @@
 # Test report
 
-Latest verification: 2026-12-27 (final session 12 checkpoint, M2-03 Himalayas adapter). Environment: Windows, Node.js 24.24.0 from `%LOCALAPPDATA%\JobFinder\node-v24.24.0-win-x64`, TypeScript 7.0.2, Vitest 5.1.2, Vite 8.4.2, Playwright Chromium.
+Latest verification: 2026-12-27 (session 13, extended local browser E2E coverage). Environment: Windows, Node.js 24.24.0 from `%LOCALAPPDATA%\JobFinder\node-v24.24.0-win-x64`, TypeScript 7.0.2, Vitest 5.1.2, Vite 8.4.2, Playwright Chromium.
+
+## Session 13 browser E2E coverage extension
+
+- `npm run test:e2e` (includes `npm run build`): passed; TypeScript build and Vite production bundle (140 modules, `index-*.js` 416.92 kB, `postal-mime` chunk 85.65 kB). New browser assertions passed for evaluation/experience/role/text filters, availability date editor persistence in `profile.json` with unchanged match statuses/scores and preferences, manual Himalayas link plus synthetic `.eml` alert import preserving canonical `applicationLink`, duplicate import ignoring and the four viewports (375/390/768/1440 px) with no console/page errors.
+- `npm test -- --reporter=dot`: passed; 52 files, 1862 passed, 3 skipped (~52.0 s).
+- No application/source behavior changed (test script and documentation only); no live provider requests/credentials, production access, database migration or deployment. Committed as `18f15ef`, followed by a docs-only checkpoint.
+- `git diff --check`: passed after the final documentation updates.
 
 ## Session 12 Himalayas adapter verification
 

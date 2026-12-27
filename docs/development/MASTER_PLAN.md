@@ -103,7 +103,7 @@ Goal: confidence before any authorised deployment.
 
 Deliverables: full test suite, browser checks at 375/390/768/1440 px, migration tests on synthetic databases, backup/restore verification and a clear deployment checklist. Deployment always requires explicit authorisation.
 
-Status: M9-01 full suite, M9-02 synthetic migration/backup tests and M9-03 reproducible local browser E2E (`npm run test:e2e`) are complete. M9-04 authorised deployment remains blocked pending explicit user authorisation.
+Status: M9-01 full suite, M9-02 synthetic migration/backup tests and M9-03 reproducible local browser E2E (`npm run test:e2e`) are complete; session 13 extended E2E coverage to filters, profile availability editor and manual/`.eml` import. M9-04 authorised deployment remains blocked pending explicit user authorisation.
 
 ## Working rules for each session
 
