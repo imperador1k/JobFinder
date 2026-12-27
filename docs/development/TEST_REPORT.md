@@ -12,8 +12,8 @@ Latest verification: 2026-12-27 (session 14, authorised local database backup, m
 - Implemented M3-02 (`packages/shared/src/links.ts`, `apps/server/src/modules/discovery/alerts.ts`, `apps/server/src/worker/worker.ts`):
   - Targeted tests (`alerts.test.ts`, `worker.test.ts`, `links.test.ts`): 3 files, 18 passed.
   - `npm run build`: passed (`141` modules transformed).
-  - `npm test -- --reporter=dot`: passed (`53` files, `1866` passed, `3` skipped, `64.99 s`).
-  - `npm run test:e2e`: passed (`141` modules built, all synthetic browser flows and 375/390/768/1440 px viewports passed with no console/page errors).
+  - `npm test -- --reporter=dot`: passed (`53` files, `1866` passed, `3` skipped, `64.99 s` before `KI-01` fix; `39.17 s` after setting `maxWorkers: 4` in `vitest.config.ts` and `intervalMs: 200` in `sources/itjobs/client.test.ts`).
+  - `npm run test:e2e`: passed (`141` modules built, all synthetic browser flows including `displayName` profile persistence and 375/390/768/1440 px viewports passed with no console/page errors).
 
 ## Session 13 browser E2E coverage extension
 

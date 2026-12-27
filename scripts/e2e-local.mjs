@@ -743,6 +743,11 @@ try {
         label.querySelector('input')?.value === 'Example Candidate',
     ),
   );
+  await cvDialog
+    .locator('label')
+    .filter({ hasText: 'Nome a mostrar no CV' })
+    .locator('input')
+    .fill('E2E Display Name');
   await cvDialog.getByRole('button', { name: '+ Adicionar intervalo' }).click();
   const availabilityRow = cvDialog
     .locator('.row')
@@ -764,6 +769,7 @@ try {
   assert.equal(profileNotice, 'Perfil guardado. Já podes gerar o CV em cada vaga.');
   const savedProfile = JSON.parse(readFileSync(profilePath, 'utf8'));
   assert.equal(savedProfile.personal.fullName, 'Example Candidate');
+  assert.equal(savedProfile.personal.displayName, 'E2E Display Name');
   assert.equal(savedProfile.skills.length, 2);
   assert.equal(savedProfile.projects.length, 1);
   assert.equal(savedProfile.personal.availabilityRanges.length, 1);
@@ -805,6 +811,10 @@ try {
     .last();
   assert.equal(await reloadedRow.locator('input[type="date"]').nth(0).inputValue(), '2026-01-01');
   assert.equal(await reloadedRow.locator('input[type="date"]').nth(1).inputValue(), '2030-12-31');
+  assert.equal(
+    await reloadedDialog.locator('label').filter({ hasText: 'Nome a mostrar no CV' }).locator('input').inputValue(),
+    'E2E Display Name',
+  );
   assert.equal(
     await reloadedRow.getByPlaceholder('Ex.: aulas, part-time, férias').inputValue(),
     'Teste sintético',

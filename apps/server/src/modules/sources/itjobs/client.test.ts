@@ -53,7 +53,7 @@ describe('requests', () => {
   });
 
   test('keep their distance from each other', async () => {
-    const slow = client({ intervalMs: 150 });
+    const slow = client({ intervalMs: 200 });
     for (const page of [1, 2, 3]) await slow.listJobs(page, 50, signal);
     const times = fake.requests.map(({ at }) => at);
     // The server sees them a little later than they were sent, hence the margin.
